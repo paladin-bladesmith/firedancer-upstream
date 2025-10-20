@@ -3,6 +3,7 @@
 
 #include "fd_runtime_const.h"
 #include "../types/fd_types_custom.h"
+#include "../stakes/fd_vote_states.h"
 #include "sysvar/fd_sysvar_clock.h"
 
 FD_PROTOTYPES_BEGIN
@@ -35,6 +36,14 @@ union fd_runtime_stack {
     uchar new_target_program_data[ MIGRATION_ACCOUNT_FOOTPRINT ]__attribute__((aligned(MIGRATION_ACCOUNT_ALIGN)));
     uchar empty                  [ MIGRATION_ACCOUNT_FOOTPRINT ]__attribute__((aligned(MIGRATION_ACCOUNT_ALIGN)));
   } bpf_migration;
+
+
+  struct {
+    /* Vote state credits as of the end of the previous epoch.  This
+       only used at boot to recalculate partitioned epoch rewards if
+       needed and is not updated after. */
+    fd_vote_state_credits_t mem[ FD_RUNTIME_MAX_VOTE_ACCOUNTS ];
+  } vote_state_credits;
 
   /* TODO: Move epoch credits for recalculation into this struct.
      TODO: Move rewards staging into this struct.
