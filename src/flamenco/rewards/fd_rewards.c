@@ -493,7 +493,7 @@ calculate_stake_vote_rewards( fd_bank_t *                    bank,
                               ulong                          rewarded_epoch,
                               ulong                          total_rewards,
                               uint128                        total_points,
-                              fd_vote_state_credits_t *      recalc_vote_state_credits ) {
+                              fd_runtime_stack_t *           runtime_stack ) {
 
   int _err[1];
   ulong   new_warmup_cooldown_rate_epoch_val = 0UL;
@@ -512,7 +512,7 @@ calculate_stake_vote_rewards( fd_bank_t *                    bank,
   ulong minimum_stake_delegation = get_minimum_stake_delegation( bank );
   ulong stake_delegation_cnt     = fd_stake_delegations_cnt( stake_delegations );
 
-  fd_vote_states_t * vote_states = !!recalc_vote_state_credits ? fd_bank_vote_states_prev_locking_modify( bank ) : fd_bank_vote_states_locking_modify( bank );
+  fd_vote_states_t * vote_states = !!runtime_stack->rewards.prev_vote_credits_used ? fd_bank_vote_states_prev_locking_modify( bank ) : fd_bank_vote_states_locking_modify( bank );
 
   fd_epoch_rewards_t * epoch_rewards = fd_epoch_rewards_join( fd_epoch_rewards_new( fd_bank_epoch_rewards_locking_modify( bank ), stake_delegation_cnt ) );
 
@@ -534,7 +534,8 @@ calculate_stake_vote_rewards( fd_bank_t *                    bank,
       continue;
     }
 
-    fd_vote_state_credits_t * realc_credit = !!recalc_vote_state_credits ? &recalc_vote_state_credits[ vote_state_ele->idx ] : NULL;
+    fd_vote_state_credits_t * realc_credit = !!runtime_stack->rewards.prev_vote_credits_used ?
+                                             &runtime_stack->rewards.vote_credits[ vote_state_ele->idx ] : NULL;
 
     /* redeem_rewards is actually just responisble for calculating the
        vote and stake rewards for each stake account.  It does not do
@@ -575,7 +576,7 @@ calculate_stake_vote_rewards( fd_bank_t *                    bank,
 
   fd_bank_epoch_rewards_end_locking_modify( bank );
 
-  !!recalc_vote_state_credits ? fd_bank_vote_states_prev_end_locking_modify( bank ) : fd_bank_vote_states_end_locking_modify( bank );
+  !!runtime_stack->rewards.prev_vote_credits_used ? fd_bank_vote_states_prev_end_locking_modify( bank ) : fd_bank_vote_states_end_locking_modify( bank );
 }
 
 /* Calculate epoch reward and return vote and stake rewards.
@@ -585,6 +586,7 @@ static uint128
 calculate_validator_rewards( fd_bank_t *                    bank,
                              fd_funk_t *                    funk,
                              fd_funk_txn_xid_t const *      xid,
+                             fd_runtime_stack_t *           runtime_stack,
                              fd_stake_delegations_t const * stake_delegations,
                              fd_capture_ctx_t *             capture_ctx,
                              ulong                          rewarded_epoch,
@@ -627,7 +629,7 @@ calculate_validator_rewards( fd_bank_t *                    bank,
       rewarded_epoch,
       *rewards_out,
       points,
-      0 );
+      runtime_stack );
 
   return points;
 }
@@ -660,6 +662,7 @@ static void
 calculate_rewards_for_partitioning( fd_bank_t *                            bank,
                                     fd_funk_t *                            funk,
                                     fd_funk_txn_xid_t const *              xid,
+                                    fd_runtime_stack_t *                   runtime_stack,
                                     fd_stake_delegations_t const *         stake_delegations,
                                     fd_capture_ctx_t *                     capture_ctx,
                                     ulong                                  prev_epoch,
@@ -676,6 +679,7 @@ calculate_rewards_for_partitioning( fd_bank_t *                            bank,
   uint128 points = calculate_validator_rewards( bank,
                                                 funk,
                                                 xid,
+                                                runtime_stack,
                                                 stake_delegations,
                                                 capture_ctx,
                                                 prev_epoch,
@@ -698,6 +702,7 @@ static void
 calculate_rewards_and_distribute_vote_rewards( fd_bank_t *                    bank,
                                                fd_funk_t *                    funk,
                                                fd_funk_txn_xid_t const *      xid,
+                                               fd_runtime_stack_t *           runtime_stack,
                                                fd_stake_delegations_t const * stake_delegations,
                                                fd_capture_ctx_t *             capture_ctx,
                                                ulong                          prev_epoch ) {
@@ -710,6 +715,7 @@ calculate_rewards_and_distribute_vote_rewards( fd_bank_t *                    ba
   calculate_rewards_for_partitioning( bank,
                                       funk,
                                       xid,
+                                      runtime_stack,
                                       stake_delegations,
                                       capture_ctx,
                                       prev_epoch,
@@ -967,6 +973,7 @@ void
 fd_begin_partitioned_rewards( fd_bank_t *                    bank,
                               fd_funk_t *                    funk,
                               fd_funk_txn_xid_t const *      xid,
+                              fd_runtime_stack_t *           runtime_stack,
                               fd_capture_ctx_t *             capture_ctx,
                               fd_stake_delegations_t const * stake_delegations,
                               fd_hash_t const *              parent_blockhash,
@@ -976,6 +983,7 @@ fd_begin_partitioned_rewards( fd_bank_t *                    bank,
       bank,
       funk,
       xid,
+      runtime_stack,
       stake_delegations,
       capture_ctx,
       parent_epoch );
@@ -1029,7 +1037,7 @@ fd_rewards_recalculate_partitioned_rewards( fd_banks_t *              banks,
                                             fd_bank_t *               bank,
                                             fd_funk_t *               funk,
                                             fd_funk_txn_xid_t const * xid,
-                                            fd_vote_state_credits_t * vote_state_credits,
+                                            fd_runtime_stack_t *      runtime_stack,
                                             fd_capture_ctx_t *        capture_ctx ) {
 
   fd_sysvar_epoch_rewards_t epoch_rewards_sysvar[1];
@@ -1050,6 +1058,7 @@ fd_rewards_recalculate_partitioned_rewards( fd_banks_t *              banks,
 
       https://github.com/anza-xyz/agave/blob/2316fea4c0852e59c071f72d72db020017ffd7d0/runtime/src/bank/partitioned_epoch_rewards/calculation.rs#L566 */
   FD_LOG_DEBUG(( "epoch rewards is active" ));
+  runtime_stack->rewards.prev_vote_credits_used = 1;
 
   ulong const slot           = fd_bank_slot_get( bank );
   ulong const epoch          = fd_bank_epoch_get( bank );
@@ -1092,7 +1101,7 @@ fd_rewards_recalculate_partitioned_rewards( fd_banks_t *              banks,
       rewarded_epoch,
       epoch_rewards_sysvar->total_rewards,
       epoch_rewards_sysvar->total_points,
-      vote_state_credits );
+      runtime_stack );
 
   fd_epoch_rewards_t * epoch_rewards = fd_epoch_rewards_join( fd_bank_epoch_rewards_locking_modify( bank ) );
   fd_epoch_rewards_hash_into_partitions( epoch_rewards, &epoch_rewards_sysvar->parent_blockhash, epoch_rewards_sysvar->num_partitions );
@@ -1100,4 +1109,6 @@ fd_rewards_recalculate_partitioned_rewards( fd_banks_t *              banks,
   /* Update the epoch reward status with the newly re-calculated partitions. */
   epoch_rewards->starting_block_height = epoch_rewards_sysvar->distribution_starting_block_height;
   fd_bank_epoch_rewards_end_locking_modify( bank );
+
+  runtime_stack->rewards.prev_vote_credits_used = 0;
 }

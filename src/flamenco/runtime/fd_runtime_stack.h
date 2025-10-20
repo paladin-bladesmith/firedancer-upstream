@@ -42,8 +42,10 @@ union fd_runtime_stack {
     /* Vote state credits as of the end of the previous epoch.  This
        only used at boot to recalculate partitioned epoch rewards if
        needed and is not updated after. */
-    fd_vote_state_credits_t mem[ FD_RUNTIME_MAX_VOTE_ACCOUNTS ];
-  } vote_state_credits;
+    int                     prev_vote_credits_used;
+    fd_vote_state_credits_t vote_credits[ FD_RUNTIME_MAX_VOTE_ACCOUNTS ];
+    ulong                   vote_rewards[ FD_RUNTIME_MAX_VOTE_ACCOUNTS ];
+  } rewards;
 
   /* TODO: Move epoch credits for recalculation into this struct.
      TODO: Move rewards staging into this struct.

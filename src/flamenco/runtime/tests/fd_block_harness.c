@@ -440,9 +440,7 @@ fd_runtime_fuzz_block_ctx_exec( fd_solfuzz_runner_t *     runner,
       fd_solcap_writer_set_slot( capture_ctx->capture, fd_bank_slot_get( runner->bank ) );
     }
 
-    /* TODO:FIXME: */
-    fd_vote_state_credits_t vote_state_credits;
-    fd_rewards_recalculate_partitioned_rewards( runner->banks, runner->bank, runner->funk, xid, &vote_state_credits, capture_ctx );
+    fd_rewards_recalculate_partitioned_rewards( runner->banks, runner->bank, runner->funk, xid, runtime_stack, capture_ctx );
 
     /* Process new epoch may push a new spad frame onto the runtime spad. We should make sure this frame gets
        cleared (if it was allocated) before executing the block. */
