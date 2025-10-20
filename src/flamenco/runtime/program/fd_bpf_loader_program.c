@@ -903,22 +903,21 @@ common_extend_program( fd_exec_instr_ctx_t * instr_ctx,
 static int
 process_loader_upgradeable_instruction( fd_exec_instr_ctx_t * instr_ctx ) {
   uchar const * data = instr_ctx->instr->data;
-  fd_spad_t *   spad = instr_ctx->txn_ctx->spad;
 
-  int err;
-  fd_bpf_upgradeable_loader_program_instruction_t * instruction =
-    fd_bincode_decode_spad(
-      bpf_upgradeable_loader_program_instruction, spad,
+  uchar __attribute__((aligned(FD_BPF_UPGRADEABLE_LOADER_PROGRAM_INSTRUCTION_ALIGN))) instruction_mem[ FD_TXN_MTU ] = {0};
+  fd_bpf_upgradeable_loader_program_instruction_t * instruction = fd_bincode_decode_static(
+      bpf_upgradeable_loader_program_instruction,
+      instruction_mem,
       data,
       instr_ctx->instr->data_sz>FD_TXN_MTU ? FD_TXN_MTU: instr_ctx->instr->data_sz,
-      &err );
-  if( FD_UNLIKELY( err!=FD_BINCODE_SUCCESS ) ) {
+      NULL );
+  if( FD_UNLIKELY( !instruction ) ) {
     return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
   }
 
   /* https://github.com/anza-xyz/agave/blob/v2.2.0/programs/bpf_loader/src/lib.rs#L510 */
   fd_pubkey_t const * program_id = NULL;
-  err = fd_exec_instr_ctx_get_last_program_key( instr_ctx, &program_id );
+  int err = fd_exec_instr_ctx_get_last_program_key( instr_ctx, &program_id );
   if( FD_UNLIKELY( err ) ) {
     return err;
   }

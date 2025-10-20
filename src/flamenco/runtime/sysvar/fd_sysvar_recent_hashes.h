@@ -42,7 +42,7 @@ fd_sysvar_recent_hashes_update( fd_bank_t *               bank,
 fd_recent_block_hashes_t *
 fd_sysvar_recent_hashes_read( fd_funk_t *               funk,
                               fd_funk_txn_xid_t const * xid,
-                              fd_spad_t *               spad );
+                              uchar *                   rbh_mem );
 
 FD_PROTOTYPES_END
 

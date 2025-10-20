@@ -164,7 +164,8 @@ fd_runtime_fuzz_txn_ctx_create( fd_solfuzz_runner_t *              runner,
   fd_blockhashes_t * blockhashes = fd_blockhashes_init( fd_bank_block_hash_queue_modify( runner->bank ), blockhash_seed );
 
   // Save lamports per signature for most recent blockhash, if sysvar cache contains recent block hashes
-  fd_recent_block_hashes_t const * rbh_sysvar = fd_sysvar_recent_hashes_read( funk, &xid, runner->spad );
+  uchar __attribute__((aligned(FD_SYSVAR_RECENT_HASHES_ALIGN))) rbh_mem[FD_SYSVAR_RECENT_HASHES_FOOTPRINT];
+  fd_recent_block_hashes_t const * rbh_sysvar = fd_sysvar_recent_hashes_read( funk, &xid, rbh_mem );
   fd_recent_block_hashes_t rbh[1];
   if( rbh_sysvar ) {
     rbh->hashes = rbh_sysvar->hashes;
@@ -356,12 +357,15 @@ fd_runtime_fuzz_txn_ctx_exec( fd_solfuzz_runner_t *     runner,
   txn_ctx->fuzz_config.enable_vm_tracing = runner->enable_vm_tracing;
   txn_ctx->xid[0]                        = *xid;
 
+  fd_exec_stack_t * exec_stack = fd_spad_alloc_check( runner->spad, alignof(fd_exec_stack_t), sizeof(fd_exec_stack_t) );
+
   *exec_res = fd_runtime_prepare_and_execute_txn(
       runner->banks,
       0UL,
       txn_ctx,
       txn,
-      NULL );
+      NULL,
+      exec_stack );
 
   return txn_ctx;
 }

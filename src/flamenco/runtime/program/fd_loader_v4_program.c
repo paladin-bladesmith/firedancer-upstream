@@ -804,10 +804,10 @@ fd_loader_v4_program_execute( fd_exec_instr_ctx_t * instr_ctx ) {
 
       /* Note the dataend is capped at a 1232 bytes offset to mirror the semantics of `limited_deserialize`.
          https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L497 */
-
-      fd_loader_v4_program_instruction_t * instruction = fd_bincode_decode_spad(
+      uchar __attribute__((aligned(FD_BPF_UPGRADEABLE_LOADER_PROGRAM_INSTRUCTION_ALIGN))) instruction_mem[ FD_TXN_MTU ] = {0};
+      fd_loader_v4_program_instruction_t * instruction = fd_bincode_decode_static(
           loader_v4_program_instruction,
-          instr_ctx->txn_ctx->spad,
+          instruction_mem,
           instr_ctx->instr->data,
           instr_ctx->instr->data_sz > FD_TXN_MTU ? FD_TXN_MTU : instr_ctx->instr->data_sz,
           NULL );
