@@ -14,11 +14,6 @@ FD_PROTOTYPES_BEGIN
    replay tile and is used for short-lived allocations for the runtime,
    more specifically, for slot level calculations. */
 union fd_runtime_stack {
-  struct {
-    /* Staging memory used for calculating and sorting vote account
-       stake weights for the leader schedule calculation. */
-    fd_vote_stake_weight_t mem[ FD_RUNTIME_MAX_VOTE_ACCOUNTS ];
-  } leader_weights;
 
   struct {
     /* Staging memory to sort vote accounts by last vote timestamp for
@@ -39,18 +34,20 @@ union fd_runtime_stack {
 
 
   struct {
+
     /* Vote state credits as of the end of the previous epoch.  This
        only used at boot to recalculate partitioned epoch rewards if
        needed and is not updated after. */
     int                     prev_vote_credits_used;
     fd_vote_state_credits_t vote_credits[ FD_RUNTIME_MAX_VOTE_ACCOUNTS ];
-    ulong                   vote_rewards[ FD_RUNTIME_MAX_VOTE_ACCOUNTS ];
-  } rewards;
 
-  /* TODO: Move epoch credits for recalculation into this struct.
-     TODO: Move rewards staging into this struct.
-     This is not being done at the moment because there is an in-flight
-     PR that refactors these fields for rewards calculation. */
+    /* TODO:*/
+    ulong                   vote_rewards[ FD_RUNTIME_MAX_VOTE_ACCOUNTS ];
+
+    /* Staging memory used for calculating and sorting vote account
+       stake weights for the leader schedule calculation. */
+    fd_vote_stake_weight_t  stake_weights[ FD_RUNTIME_MAX_VOTE_ACCOUNTS ];
+  } rewards;
 };
 typedef union fd_runtime_stack fd_runtime_stack_t;
 
