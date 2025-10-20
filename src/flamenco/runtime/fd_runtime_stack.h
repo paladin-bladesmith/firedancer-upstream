@@ -22,7 +22,9 @@ union fd_runtime_stack {
   } clock_ts;
 
   struct {
-    /* Staging memory for bpf migration. */
+    /* Staging memory for bpf migration.  This is used to store and
+       stage various accounts which is required for deploying a new BPF
+       program at the epoch boundary.*/
     #define MIGRATION_ACCOUNT_FOOTPRINT (10485856UL)
     #define MIGRATION_ACCOUNT_ALIGN     (8UL)
     uchar source                 [ MIGRATION_ACCOUNT_FOOTPRINT ]__attribute__((aligned(MIGRATION_ACCOUNT_ALIGN)));
@@ -41,13 +43,13 @@ union fd_runtime_stack {
     int                     prev_vote_credits_used;
     fd_vote_state_credits_t vote_credits[ FD_RUNTIME_MAX_VOTE_ACCOUNTS ];
 
-    /* TODO:*/
+    /* Staging memory for vote rewards as they are accumulated. */
     ulong                   vote_rewards[ FD_RUNTIME_MAX_VOTE_ACCOUNTS ];
 
     /* Staging memory used for calculating and sorting vote account
        stake weights for the leader schedule calculation. */
     fd_vote_stake_weight_t  stake_weights[ FD_RUNTIME_MAX_VOTE_ACCOUNTS ];
-  } rewards;
+  } stakes;
 };
 typedef union fd_runtime_stack fd_runtime_stack_t;
 
