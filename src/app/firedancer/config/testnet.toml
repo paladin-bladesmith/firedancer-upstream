@@ -11,6 +11,5 @@
 [layout]
     gossvf_tile_count = 4
 [snapshots]
-    [[snapshots.sources.http]]
-        enabled = true
-        url = "http://solana-testnet-rpc.jumpisolated.com:8899"
+    [snapshots.sources]
+        servers = [ "http://solana-testnet-rpc.jumpisolated.com:8899" ]
