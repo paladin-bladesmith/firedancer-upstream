@@ -5,7 +5,6 @@
 #include "fd_system_ids.h"
 #include <assert.h>
 
-
 static fd_pubkey_t
 get_program_data_address( fd_pubkey_t const * program_addr ) {
   uchar const * seed    = program_addr->uc;

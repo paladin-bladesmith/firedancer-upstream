@@ -4,9 +4,6 @@
 #include "../fd_system_ids.h"
 /* FIXME These constants should be header defines */
 
-/* https://github.com/solana-labs/solana/blob/8f2c8b8388a495d2728909e30460aa40dcc5d733/sdk/program/src/slot_hashes.rs#L11 */
-FD_FN_UNUSED static const ulong slot_hashes_max_entries = 512;
-
 void
 fd_sysvar_slot_hashes_write( fd_bank_t *               bank,
                              fd_funk_t *               funk,
@@ -132,7 +129,7 @@ fd_sysvar_slot_hashes_read( fd_funk_t *               funk,
      exists in the accounts database, but doesn't have any lamports,
      this means that the account does not exist. This wouldn't happen
      in a real execution environment. */
-  if( FD_UNLIKELY( fd_txn_account_get_lamports( rec )==0 ) ) {
+  if( FD_UNLIKELY( fd_txn_account_get_lamports( rec )==0UL ) ) {
     return NULL;
   }
 

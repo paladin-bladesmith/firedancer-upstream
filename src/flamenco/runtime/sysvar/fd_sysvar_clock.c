@@ -135,7 +135,7 @@ get_timestamp_estimate( fd_bank_t *             bank,
   ulong                       slot_duration  = (ulong)fd_bank_ns_per_slot_get( bank );
   ulong                       current_slot   = fd_bank_slot_get( bank );
 
-  ts_est_ele_t * ts_eles = runtime_stack->clock_ts.mem;
+  ts_est_ele_t * ts_eles = runtime_stack->clock_ts.staked_ts;
   ulong ts_ele_cnt = 0UL;
 
   /* https://github.com/anza-xyz/agave/blob/v2.3.7/runtime/src/stake_weighted_timestamp.rs#L41 */
