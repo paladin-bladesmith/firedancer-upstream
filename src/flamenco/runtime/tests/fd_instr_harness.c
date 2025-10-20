@@ -232,8 +232,8 @@ fd_runtime_fuzz_instr_ctx_create( fd_solfuzz_runner_t *                runner,
   fd_bank_epoch_schedule_set( runner->bank, *epoch_schedule );
 
   /* Override epoch bank rent setting */
-  fd_rent_t const * rent = fd_sysvar_rent_read( funk, xid, runner->spad );
-  FD_TEST( rent );
+  fd_rent_t rent[1];
+  FD_TEST( fd_sysvar_rent_read( funk, xid, rent ) );
   fd_bank_rent_set( runner->bank, *rent );
 
   /* Override most recent blockhash if given */

@@ -141,13 +141,14 @@ fd_system_program_advance_nonce_account( fd_exec_instr_ctx_t *   ctx,
 
   /* https://github.com/solana-labs/solana/blob/v1.17.23/programs/system/src/system_instruction.rs#L34 */
 
-  int err;
-  fd_nonce_state_versions_t * versions = fd_bincode_decode_spad(
-      nonce_state_versions, ctx->txn_ctx->spad,
+  fd_nonce_state_versions_t versions[1];
+  if( FD_UNLIKELY( !fd_bincode_decode_static(
+      nonce_state_versions, versions,
       fd_borrowed_account_get_data( account ),
       fd_borrowed_account_get_data_len( account ),
-      &err );
-  if( FD_UNLIKELY( err ) ) return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
+      NULL ) ) ) {
+    return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
+  }
 
   /* https://github.com/solana-labs/solana/blob/v1.17.23/programs/system/src/system_instruction.rs#L35 */
 

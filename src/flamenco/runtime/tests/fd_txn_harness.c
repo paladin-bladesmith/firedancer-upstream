@@ -110,8 +110,8 @@ fd_runtime_fuzz_txn_ctx_create( fd_solfuzz_runner_t *              runner,
   FD_TEST( epoch_schedule );
   fd_bank_epoch_schedule_set( runner->bank, *epoch_schedule );
 
-  fd_rent_t const * rent = fd_sysvar_rent_read( funk, &xid, runner->spad );
-  FD_TEST( rent );
+  fd_rent_t rent[1];
+  FD_TEST( fd_sysvar_rent_read( funk, &xid, rent ) );
   fd_bank_rent_set( runner->bank, *rent );
 
   uchar __attribute__((aligned(FD_SLOT_HASHES_GLOBAL_ALIGN))) slot_hashes_mem[fd_sysvar_slot_hashes_footprint(FD_SYSVAR_SLOT_HASHES_CAP)];

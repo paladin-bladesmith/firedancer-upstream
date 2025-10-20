@@ -39,7 +39,7 @@ fd_sysvar_rent_init( fd_bank_t *               bank,
 fd_rent_t const *
 fd_sysvar_rent_read( fd_funk_t *               funk,
                      fd_funk_txn_xid_t const * xid,
-                     fd_spad_t *               spad ) {
+                     fd_rent_t *               rent ) {
   fd_txn_account_t acc[1];
   int rc = fd_txn_account_init_from_funk_readonly( acc, &fd_sysvar_rent_id, funk, xid );
   if( FD_UNLIKELY( rc!=FD_ACC_MGR_SUCCESS ) ) {
@@ -54,9 +54,8 @@ fd_sysvar_rent_read( fd_funk_t *               funk,
     return NULL;
   }
 
-  int err;
-  return fd_bincode_decode_spad(
-      rent, spad,
+  return fd_bincode_decode_static(
+      rent, rent,
       fd_txn_account_get_data( acc ),
       fd_txn_account_get_data_len( acc ),
       &err );
