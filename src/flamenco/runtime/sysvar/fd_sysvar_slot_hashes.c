@@ -4,9 +4,6 @@
 #include "../fd_system_ids.h"
 /* FIXME These constants should be header defines */
 
-/* https://github.com/solana-labs/solana/blob/8f2c8b8388a495d2728909e30460aa40dcc5d733/sdk/program/src/slot_hashes.rs#L11 */
-FD_FN_UNUSED static const ulong slot_hashes_max_entries = 512;
-
 void
 fd_sysvar_slot_hashes_write( fd_bank_t *               bank,
                              fd_funk_t *               funk,
@@ -80,7 +77,7 @@ fd_sysvar_slot_hashes_update( fd_bank_t *               bank,
                               fd_funk_t *               funk,
                               fd_funk_txn_xid_t const * xid,
                               fd_capture_ctx_t *        capture_ctx ) {
-  uchar __attribute__((aligned(alignof(fd_slot_hashes_global_t)))) slot_hashes_mem[FD_SYSVAR_SLOT_HASHES_FOOTPRINT];
+  uchar __attribute__((aligned(FD_SYSVAR_SLOT_HASHES_ALIGN))) slot_hashes_mem[FD_SYSVAR_SLOT_HASHES_FOOTPRINT];
   fd_slot_hashes_global_t * slot_hashes_global = fd_sysvar_slot_hashes_read( funk, xid, slot_hashes_mem );
   fd_slot_hash_t *          hashes             = NULL;
   if( FD_UNLIKELY( !slot_hashes_global ) ) {
@@ -132,7 +129,7 @@ fd_sysvar_slot_hashes_read( fd_funk_t *               funk,
      exists in the accounts database, but doesn't have any lamports,
      this means that the account does not exist. This wouldn't happen
      in a real execution environment. */
-  if( FD_UNLIKELY( fd_txn_account_get_lamports( rec )==0 ) ) {
+  if( FD_UNLIKELY( fd_txn_account_get_lamports( rec )==0UL ) ) {
     return NULL;
   }
 

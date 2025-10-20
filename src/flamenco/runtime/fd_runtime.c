@@ -123,7 +123,7 @@ fd_runtime_update_leaders( fd_bank_t *          bank,
   ulong slot_cnt = fd_epoch_slot_cnt( epoch_schedule, epoch );
 
   fd_vote_states_t const * vote_states_prev_prev = fd_bank_vote_states_prev_prev_locking_query( bank );
-  fd_vote_stake_weight_t * epoch_weights         = runtime_stack->leader_weights.mem;
+  fd_vote_stake_weight_t * epoch_weights         = runtime_stack->stakes.stake_weights;
   ulong                    stake_weight_cnt      = fd_stake_weights_by_node( vote_states_prev_prev, epoch_weights );
   fd_bank_vote_states_prev_prev_end_locking_query( bank );
 
@@ -1440,7 +1440,10 @@ fd_runtime_process_new_epoch( fd_banks_t *              banks,
                               fd_capture_ctx_t *        capture_ctx,
                               ulong                     parent_epoch,
                               fd_runtime_stack_t *      runtime_stack ) {
+
   FD_LOG_NOTICE(( "fd_process_new_epoch start, epoch: %lu, slot: %lu", fd_bank_epoch_get( bank ), fd_bank_slot_get( bank ) ));
+
+  runtime_stack->stakes.prev_vote_credits_used = 0;
 
   fd_stake_delegations_t const * stake_delegations = fd_bank_stake_delegations_frontier_query( banks, bank );
   if( FD_UNLIKELY( !stake_delegations ) ) {
@@ -1488,6 +1491,7 @@ fd_runtime_process_new_epoch( fd_banks_t *              banks,
   fd_begin_partitioned_rewards( bank,
                                 funk,
                                 xid,
+                                runtime_stack,
                                 capture_ctx,
                                 stake_delegations,
                                 parent_blockhash,
@@ -1620,7 +1624,7 @@ fd_runtime_init_bank_from_genesis( fd_banks_t *                       banks,
 
     uchar const * acc_data = fd_solana_account_data_join( &acc->account );
 
-    if( !memcmp(acc->account.owner.key, fd_solana_vote_program_id.key, sizeof(fd_pubkey_t)) ) {
+    if( !memcmp( acc->account.owner.key, fd_solana_vote_program_id.key, sizeof(fd_pubkey_t) ) ) {
       /* This means that there is a vote account which should be
          inserted into the vote states. Even after the vote account is
          inserted, we still don't know the total amount of stake that is
@@ -1651,7 +1655,7 @@ fd_runtime_init_bank_from_genesis( fd_banks_t *                       banks,
           stake_state.inner.stake.stake.credits_observed,
           stake_state.inner.stake.stake.delegation.warmup_cooldown_rate );
 
-    } else if( !memcmp(acc->account.owner.key, fd_solana_feature_program_id.key, sizeof(fd_pubkey_t)) ) {
+    } else if( !memcmp( acc->account.owner.key, fd_solana_feature_program_id.key, sizeof(fd_pubkey_t) ) ) {
       /* Feature Account */
 
       /* Scan list of feature IDs to resolve address=>feature offset */
@@ -1711,28 +1715,26 @@ fd_runtime_init_bank_from_genesis( fd_banks_t *                       banks,
      TODO: Each of the edge cases around this needs to be documented
      much better where each case is clearly enumerated and explained. */
 
-  fd_vote_states_t const * vote_states_curr = fd_bank_vote_states_locking_query( bank );
-
-  fd_vote_states_t * vote_states_prev_prev = fd_vote_states_join( fd_vote_states_new( fd_bank_vote_states_prev_prev_locking_modify( bank ), FD_RUNTIME_MAX_VOTE_ACCOUNTS, 999UL ) );
-  fd_vote_states_t * vote_states_prev = fd_vote_states_join( fd_vote_states_new( fd_bank_vote_states_prev_locking_modify( bank ), FD_RUNTIME_MAX_VOTE_ACCOUNTS, 999UL ) );
-
+  vote_states = fd_bank_vote_states_locking_modify( bank );
   for( ulong i=0UL; i<genesis_block->accounts_len; i++ ) {
     fd_pubkey_account_pair_global_t const * acc = &accounts[ i ];
 
-    uchar const * acc_data = fd_solana_account_data_join( &acc->account );
-
     if( !memcmp( acc->account.owner.key, fd_solana_vote_program_id.key, sizeof(fd_pubkey_t) ) ) {
-      fd_vote_state_ele_t * vote_state = fd_vote_states_query( vote_states_curr, &acc->key );
-      fd_vote_states_update_from_account( vote_states_prev_prev, &acc->key, acc_data, acc->account.data_len );
-      fd_vote_states_update_from_account( vote_states_prev, &acc->key, acc_data, acc->account.data_len );
-      fd_vote_states_update_stake( vote_states_prev, &acc->key, vote_state->stake );
-      fd_vote_states_update_stake( vote_states_prev_prev, &acc->key, vote_state->stake );
+      fd_vote_state_ele_t * vote_state = fd_vote_states_query( vote_states, &acc->key );
+
+      vote_state->stake_t_2 = vote_state->stake;
     }
   }
 
+  fd_vote_states_t * vote_states_prev_prev = fd_bank_vote_states_prev_prev_locking_modify( bank );
+  fd_memcpy( vote_states_prev_prev, vote_states, FD_VOTE_STATES_FOOTPRINT );
   fd_bank_vote_states_prev_prev_end_locking_modify( bank );
+
+  fd_vote_states_t * vote_states_prev = fd_bank_vote_states_prev_locking_modify( bank );
+  fd_memcpy( vote_states_prev, vote_states, FD_VOTE_STATES_FOOTPRINT );
   fd_bank_vote_states_prev_end_locking_modify( bank );
-  fd_bank_vote_states_end_locking_query( bank );
+
+  fd_bank_vote_states_end_locking_modify( bank );
 
   fd_bank_epoch_set( bank, 0UL );
 
