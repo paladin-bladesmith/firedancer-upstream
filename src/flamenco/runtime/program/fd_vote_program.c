@@ -166,6 +166,37 @@ get_state( fd_txn_account_t const * self,
   return res;
 }
 
+int
+get_state2( fd_txn_account_t const *    self,
+            uchar *                     res FD_PARAM_UNUSED ) {
+
+
+  fd_bincode_decode_ctx_t decode = {
+    .data    = fd_txn_account_get_data( self ),
+    .dataend = fd_txn_account_get_data( self ) + fd_txn_account_get_data_len( self ),
+  };
+
+  ulong total_sz = 0UL;
+  int err = fd_vote_state_versioned_decode_footprint( &decode, &total_sz );
+  if( FD_UNLIKELY( err ) ) {
+    return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
+  }
+
+  if( FD_UNLIKELY( total_sz>FD_VOTE_STATE_VERSIONED_FOOTPRINT ) ) {
+    FD_LOG_WARNING(( "Vote account data is too large %lu", total_sz ));
+  }
+
+  fd_vote_state_versioned_decode( res, &decode );
+
+  return FD_EXECUTOR_INSTR_SUCCESS;
+
+}
+
+#define vsv_get_state( self, vsv ) \
+  uchar vsv_mem[FD_VOTE_STATE_VERSIONED_FOOTPRINT * 4] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN))); \
+  int err = get_state2( self, vsv_mem ); \
+  vsv = err ? NULL : (fd_vote_state_versioned_t *)vsv_mem;
+
 static int
 set_state( fd_borrowed_account_t *     self,
            fd_vote_state_versioned_t * state ) {
@@ -465,7 +496,7 @@ convert_to_current( fd_vote_state_versioned_t * self,
   case fd_vote_state_versioned_enum_current:
     break;
   default:
-    FD_LOG_ERR( ( "unsupported vote state version: %u", self->discriminant ) );
+    FD_LOG_ERR(( "unsupported vote state version: %u", self->discriminant ));
   }
 }
 
@@ -1447,6 +1478,11 @@ authorize( fd_borrowed_account_t *       vote_account,
   int rc = 0;
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L857
+
+  // uchar vsv_mem[FD_VOTE_STATE_VERSIONED_FOOTPRINT] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
+  // int err = get_state2( vote_account->acct, vsv_mem );
+  // if( FD_UNLIKELY( err ) ) return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
+  // fd_vote_state_versioned_t * vote_state_versioned = (fd_vote_state_versioned_t *)vsv_mem;
 
   fd_vote_state_versioned_t * vote_state_versioned = get_state( vote_account->acct,
                                                                 ctx->txn_ctx->spad,
