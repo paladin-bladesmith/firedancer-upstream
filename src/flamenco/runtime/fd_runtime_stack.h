@@ -64,6 +64,8 @@ struct fd_exec_stack {
     uchar landed_votes_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
 
     uchar authorized_voters_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
+
+    uchar landed_votes_mem2[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
   } vote_program;
 
   struct {

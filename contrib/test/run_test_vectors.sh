@@ -10,7 +10,7 @@ DIR="$( realpath -e -- "$DIR"; )";    # Resolve its full path if need be
 cd $DIR/../..
 
 OBJDIR=${OBJDIR:-build/native/gcc}
-NUM_PROCESSES=${NUM_PROCESSES:-1}
+NUM_PROCESSES=${NUM_PROCESSES:-12}
 PAGE_SZ=gigantic
 PAGE_CNT=$(( 7 * $NUM_PROCESSES ))
 
