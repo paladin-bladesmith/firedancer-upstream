@@ -252,13 +252,10 @@ authorized_voters_last( fd_vote_authorized_voters_t * self ) {
 // https://github.com/anza-xyz/agave/blob/v2.0.1/sdk/program/src/vote/authorized_voters.rs#L43
 static void
 authorized_voters_purge_authorized_voters( fd_vote_authorized_voters_t * self,
-                                           ulong                         current_epoch,
-                                           fd_exec_instr_ctx_t const *   ctx /* spad */ ) {
-
-  FD_SPAD_FRAME_BEGIN( ctx->txn_ctx->spad ) {
+                                           ulong                         current_epoch ) {
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/sdk/program/src/vote/authorized_voters.rs#L46
-  ulong *expired_keys = fd_spad_alloc( ctx->txn_ctx->spad, alignof(ulong), fd_vote_authorized_voters_treap_ele_cnt(self->treap) * sizeof(ulong) );
+  ulong expired_keys[ FD_VOTE_AUTHORIZED_VOTERS_MIN ];
   ulong key_cnt                                     = 0;
   for( fd_vote_authorized_voters_treap_fwd_iter_t iter =
            fd_vote_authorized_voters_treap_fwd_iter_init( self->treap, self->pool );
@@ -275,13 +272,10 @@ authorized_voters_purge_authorized_voters( fd_vote_authorized_voters_t * self,
         fd_vote_authorized_voters_treap_ele_query( self->treap, expired_keys[i], self->pool );
     fd_vote_authorized_voters_treap_ele_remove( self->treap, ele, self->pool );
     fd_vote_authorized_voters_pool_ele_release( self->pool, ele );
-    // fd_vote_authorized_voter_destroy( &self->pool[i], &ctx3 );
   }
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/sdk/program/src/vote/authorized_voters.rs#L60
   FD_TEST( !authorized_voters_is_empty( self ) );
-
-  } FD_SPAD_FRAME_END;
 
 }
 
@@ -681,8 +675,7 @@ process_next_vote_slot( fd_vote_state_t * self,
 static int
 get_and_update_authorized_voter( fd_vote_state_t *           self,
                                  ulong                       current_epoch,
-                                 fd_pubkey_t **              pubkey /* out */,
-                                 fd_exec_instr_ctx_t const * ctx ) {
+                                 fd_pubkey_t **              pubkey /* out */ ) {
   // https://github.com/anza-xyz/agave/blob/v2.0.1/sdk/program/src/vote/state/mod.rs#L832
   fd_vote_authorized_voter_t * authorized_voter =
       authorized_voters_get_and_cache_authorized_voter_for_epoch( &self->authorized_voters,
@@ -691,7 +684,7 @@ get_and_update_authorized_voter( fd_vote_state_t *           self,
   if( FD_UNLIKELY( !authorized_voter ) ) return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
   *pubkey = &authorized_voter->pubkey;
   // https://github.com/anza-xyz/agave/blob/v2.0.1/sdk/program/src/vote/state/mod.rs#L837
-  authorized_voters_purge_authorized_voters( &self->authorized_voters, current_epoch, ctx );
+  authorized_voters_purge_authorized_voters( &self->authorized_voters, current_epoch );
   return FD_EXECUTOR_INSTR_SUCCESS;
 }
 
@@ -708,7 +701,7 @@ set_new_authorized_voter( fd_vote_state_t *                          self,
   fd_pubkey_t * epoch_authorized_voter = NULL;
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/sdk/program/src/vote/state/mod.rs#L778
-  rc = get_and_update_authorized_voter( self, current_epoch, &epoch_authorized_voter, ctx );
+  rc = get_and_update_authorized_voter( self, current_epoch, &epoch_authorized_voter );
   if( FD_UNLIKELY( rc ) ) return rc;
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/sdk/program/src/vote/state/mod.rs#L779
@@ -944,196 +937,192 @@ check_and_filter_proposed_vote_state( fd_vote_state_t *           vote_state,
     }
   }
 
-  FD_SPAD_FRAME_BEGIN( ctx->txn_ctx->spad ) {
+  /* Index into the new proposed vote state's slots, starting with the root if it exists then
+     we use this mutable root to fold checking the root slot into the below loop for performance */
+  int   has_root_to_check       = *proposed_has_root;
+  // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L259
+  ulong root_to_check           = *proposed_root;
+  ulong proposed_lockouts_index = 0UL;
+  ulong lockouts_len = deq_fd_vote_lockout_t_cnt( proposed_lockouts );
 
-    /* Index into the new proposed vote state's slots, starting with the root if it exists then
-       we use this mutable root to fold checking the root slot into the below loop for performance */
-    int     has_root_to_check       = *proposed_has_root;
-    // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L259
-    ulong   root_to_check           = *proposed_root;
-    ulong   proposed_lockouts_index = 0UL;
-    ulong   lockouts_len = deq_fd_vote_lockout_t_cnt( proposed_lockouts );
+  /* Index into the slot_hashes, starting at the oldest known slot hash */
+  // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L264
+  ulong slot_hashes_index = deq_fd_slot_hash_t_cnt( slot_hashes );
+  ulong proposed_lockouts_indexes_to_filter[ MAX_LOCKOUT_HISTORY ];
+  ulong filter_index = 0UL;
 
-    /* Index into the slot_hashes, starting at the oldest known slot hash */
-    // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L264
-    ulong   slot_hashes_index = deq_fd_slot_hash_t_cnt( slot_hashes );
-    ulong * proposed_lockouts_indexes_to_filter = fd_spad_alloc( ctx->txn_ctx->spad, alignof(ulong), lockouts_len * sizeof(ulong) );
-    ulong   filter_index = 0UL;
+  /* Note:
 
+    1) `vote_state_update.lockouts` is sorted from oldest/smallest vote to newest/largest
+    vote, due to the way votes are applied to the vote state (newest votes
+    pushed to the back).
 
-    /* Note:
+    2) Conversely, `slot_hashes` is sorted from newest/largest vote to
+    the oldest/smallest vote.
 
-       1) `vote_state_update.lockouts` is sorted from oldest/smallest vote to newest/largest
-       vote, due to the way votes are applied to the vote state (newest votes
-       pushed to the back).
+    Unlike for vote updates, vote state updates here can't only check votes older than the last vote
+    because have to ensure that every slot is actually part of the history, not just the most
+    recent ones */
 
-       2) Conversely, `slot_hashes` is sorted from newest/largest vote to
-       the oldest/smallest vote
-
-       Unlike for vote updates, vote state updates here can't only check votes older than the last vote
-       because have to ensure that every slot is actually part of the history, not just the most
-       recent ones */
-
-    // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L279
-    while( proposed_lockouts_index < lockouts_len && slot_hashes_index > 0 ) {
-      ulong proposed_vote_slot =
-        fd_ulong_if( has_root_to_check,
-          // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L281
-          root_to_check,
-          // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L283
-          deq_fd_vote_lockout_t_peek_index_const( proposed_lockouts,
-            proposed_lockouts_index )
-          ->slot );
-      // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L285
-      if( !has_root_to_check && proposed_lockouts_index > 0UL &&
-        proposed_vote_slot <=
-        deq_fd_vote_lockout_t_peek_index_const(
-          proposed_lockouts,
-            fd_ulong_checked_sub_expect(
-              proposed_lockouts_index,
-                1,
-                "`proposed_lockouts_index` is positive when checking `SlotsNotOrdered`" ) )
-        ->slot ) {
-        // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L293
-        ctx->txn_ctx->custom_err = FD_VOTE_ERR_SLOTS_NOT_ORDERED;
-        return FD_EXECUTOR_INSTR_ERR_CUSTOM_ERR;
-      }
-      // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L295
-      ulong ancestor_slot =
-        deq_fd_slot_hash_t_peek_index_const(
-          slot_hashes,
-            fd_ulong_checked_sub_expect(
-              slot_hashes_index,
-                1UL,
-                "`slot_hashes_index` is positive when computing `ancestor_slot`" ) )
-        ->slot;
-      /* Find if this slot in the proposed vote state exists in the SlotHashes history
-         to confirm if it was a valid ancestor on this fork */
-      // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L303
-      if( proposed_vote_slot < ancestor_slot ) {
-        if( slot_hashes_index == deq_fd_slot_hash_t_cnt( slot_hashes ) ) {
-          /* The vote slot does not exist in the SlotHashes history because it's too old,
-             i.e. older than the oldest slot in the history. */
-          if( proposed_vote_slot >= earliest_slot_hash_in_history ) {
+  // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L279
+  while( proposed_lockouts_index < lockouts_len && slot_hashes_index > 0 ) {
+    ulong proposed_vote_slot =
+      fd_ulong_if( has_root_to_check,
+        // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L281
+        root_to_check,
+        // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L283
+        deq_fd_vote_lockout_t_peek_index_const( proposed_lockouts,
+          proposed_lockouts_index )
+        ->slot );
+    // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L285
+    if( !has_root_to_check && proposed_lockouts_index > 0UL &&
+      proposed_vote_slot <=
+      deq_fd_vote_lockout_t_peek_index_const(
+        proposed_lockouts,
+          fd_ulong_checked_sub_expect(
+            proposed_lockouts_index,
+              1,
+              "`proposed_lockouts_index` is positive when checking `SlotsNotOrdered`" ) )
+      ->slot ) {
+      // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L293
+      ctx->txn_ctx->custom_err = FD_VOTE_ERR_SLOTS_NOT_ORDERED;
+      return FD_EXECUTOR_INSTR_ERR_CUSTOM_ERR;
+    }
+    // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L295
+    ulong ancestor_slot =
+      deq_fd_slot_hash_t_peek_index_const(
+        slot_hashes,
+          fd_ulong_checked_sub_expect(
+            slot_hashes_index,
+              1UL,
+              "`slot_hashes_index` is positive when computing `ancestor_slot`" ) )
+      ->slot;
+    /* Find if this slot in the proposed vote state exists in the SlotHashes history
+       to confirm if it was a valid ancestor on this fork */
+    // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L303
+    if( proposed_vote_slot < ancestor_slot ) {
+      if( slot_hashes_index == deq_fd_slot_hash_t_cnt( slot_hashes ) ) {
+        /* The vote slot does not exist in the SlotHashes history because it's too old,
+           i.e. older than the oldest slot in the history. */
+        if( proposed_vote_slot >= earliest_slot_hash_in_history ) {
+          ctx->txn_ctx->custom_err = 0;
+          return FD_EXECUTOR_INSTR_ERR_CUSTOM_ERR;
+        }
+        // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L310
+        if( !contains_slot( vote_state, proposed_vote_slot ) && !has_root_to_check ) {
+          /* If the vote slot is both:
+             1) Too old
+             2) Doesn't already exist in vote state
+             Then filter it out */
+          proposed_lockouts_indexes_to_filter[filter_index++] = proposed_lockouts_index;        }
+        // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L318
+        if( has_root_to_check ) {
+          ulong new_proposed_root = root_to_check;
+          /* 1. Because `root_to_check.is_some()`, then we know that
+             we haven't checked the root yet in this loop, so
+             `proposed_vote_slot` == `new_proposed_root` == `vote_state_update.root` */
+          FD_TEST( new_proposed_root == proposed_vote_slot );
+          /* 2. We know from the assert earlier in the function that
+             `proposed_vote_slot < earliest_slot_hash_in_history`,
+             so from 1. we know that `new_proposed_root < earliest_slot_hash_in_history` */
+          if( new_proposed_root >= earliest_slot_hash_in_history ) {
             ctx->txn_ctx->custom_err = 0;
             return FD_EXECUTOR_INSTR_ERR_CUSTOM_ERR;
           }
-          // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L310
-          if( !contains_slot( vote_state, proposed_vote_slot ) && !has_root_to_check ) {
-            /* If the vote slot is both:
-               1) Too old
-               2) Doesn't already exist in vote state
-               Then filter it out */
-            proposed_lockouts_indexes_to_filter[filter_index++] = proposed_lockouts_index;        }
-          // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L318
-          if( has_root_to_check ) {
-            ulong new_proposed_root = root_to_check;
-            /* 1. Because `root_to_check.is_some()`, then we know that
-               we haven't checked the root yet in this loop, so
-               `proposed_vote_slot` == `new_proposed_root` == `vote_state_update.root` */
-            FD_TEST( new_proposed_root == proposed_vote_slot );
-            /* 2. We know from the assert earlier in the function that
-               `proposed_vote_slot < earliest_slot_hash_in_history`,
-               so from 1. we know that `new_proposed_root < earliest_slot_hash_in_history` */
-            if( new_proposed_root >= earliest_slot_hash_in_history ) {
-              ctx->txn_ctx->custom_err = 0;
-              return FD_EXECUTOR_INSTR_ERR_CUSTOM_ERR;
-            }
 
-            // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L329
-            has_root_to_check = 0;
-            root_to_check     = ULONG_MAX;
-          } else {
-            // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L331
-            proposed_lockouts_index = fd_ulong_checked_add_expect(
-              proposed_lockouts_index,
-                1,
-                "`proposed_lockouts_index` is bounded by `MAX_LOCKOUT_HISTORY` when "
-                "`proposed_vote_slot` is too old to be in SlotHashes history" );
-          }
-          continue;
-        } else {
-          /* If the vote slot is new enough to be in the slot history,
-             but is not part of the slot history, then it must belong to another fork,
-             which means this vote state update is invalid. */
-          // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L340
-          if( has_root_to_check ) {
-            ctx->txn_ctx->custom_err = FD_VOTE_ERR_ROOT_ON_DIFFERENT_FORK;
-            return FD_EXECUTOR_INSTR_ERR_CUSTOM_ERR;
-          } else {
-            ctx->txn_ctx->custom_err = FD_VOTE_ERR_SLOTS_MISMATCH;
-            return FD_EXECUTOR_INSTR_ERR_CUSTOM_ERR;
-          }
-        }
-      } else if( proposed_vote_slot > ancestor_slot ) {
-        // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L347
-
-        /* Decrement `slot_hashes_index` to find newer slots in the SlotHashes history */
-        slot_hashes_index = fd_ulong_checked_sub_expect(
-          slot_hashes_index,
-            1,
-            "`slot_hashes_index` is positive when finding newer slots in SlotHashes history" );
-        continue;
-      } else {
-        // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L354
-
-        /* Once the slot in `vote_state_update.lockouts` is found, bump to the next slot
-           in `vote_state_update.lockouts` and continue. If we were checking the root,
-           start checking the vote state instead. */
-        if( has_root_to_check ) {
+          // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L329
           has_root_to_check = 0;
           root_to_check     = ULONG_MAX;
         } else {
+          // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L331
           proposed_lockouts_index = fd_ulong_checked_add_expect(
             proposed_lockouts_index,
               1,
-              "`proposed_lockouts_index` is bounded by `MAX_LOCKOUT_HISTORY` "
-              "when match is found in SlotHashes history" );
-          slot_hashes_index = fd_ulong_checked_sub_expect(
-            slot_hashes_index,
-              1,
-              "`slot_hashes_index` is positive when match is found in SlotHashes history" );
+              "`proposed_lockouts_index` is bounded by `MAX_LOCKOUT_HISTORY` when "
+              "`proposed_vote_slot` is too old to be in SlotHashes history" );
+        }
+        continue;
+      } else {
+        /* If the vote slot is new enough to be in the slot history,
+           but is not part of the slot history, then it must belong to another fork,
+           which means this vote state update is invalid. */
+        // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L340
+        if( has_root_to_check ) {
+          ctx->txn_ctx->custom_err = FD_VOTE_ERR_ROOT_ON_DIFFERENT_FORK;
+          return FD_EXECUTOR_INSTR_ERR_CUSTOM_ERR;
+        } else {
+          ctx->txn_ctx->custom_err = FD_VOTE_ERR_SLOTS_MISMATCH;
+          return FD_EXECUTOR_INSTR_ERR_CUSTOM_ERR;
         }
       }
-    }
+    } else if( proposed_vote_slot > ancestor_slot ) {
+      // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L347
 
-    // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L372
-    if( proposed_lockouts_index != deq_fd_vote_lockout_t_cnt( proposed_lockouts ) ) {
-      /* The last vote slot in the update did not exist in SlotHashes */
-      ctx->txn_ctx->custom_err = FD_VOTE_ERR_SLOTS_MISMATCH;
-      return FD_EXECUTOR_INSTR_ERR_CUSTOM_ERR;
-    }
+      /* Decrement `slot_hashes_index` to find newer slots in the SlotHashes history */
+      slot_hashes_index = fd_ulong_checked_sub_expect(
+        slot_hashes_index,
+          1,
+          "`slot_hashes_index` is positive when finding newer slots in SlotHashes history" );
+      continue;
+    } else {
+      // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L354
 
-    // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L401
-    if( memcmp( &deq_fd_slot_hash_t_peek_index_const( slot_hashes, slot_hashes_index )->hash,
-        proposed_hash,
-        sizeof( fd_hash_t ) ) != 0 ) {
-      /* This means the newest vote in the slot has a match that
-         doesn't match the expected hash for that slot on this fork */
-      ctx->txn_ctx->custom_err = FD_VOTE_ERR_SLOTS_HASH_MISMATCH;
-      return FD_EXECUTOR_INSTR_ERR_CUSTOM_ERR;
-    }
-
-    // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L418
-    /* Filter out the irrelevant votes */
-    proposed_lockouts_index = 0UL;
-    ulong filter_votes_index = deq_fd_vote_lockout_t_cnt( proposed_lockouts );
-
-    /* We need to iterate backwards here because proposed_lockouts_indexes_to_filter[ i ] is a
-       strictly increasing value. Forward iterating can lead to the proposed lockout indicies to get
-       shifted leading to popping the wrong proposed lockouts or out of bounds accessing. We need
-       to be sure of handling underflow in this case. */
-
-    for( ulong i=filter_index; i>0UL && filter_votes_index>0UL; i-- ) {
-      proposed_lockouts_index = i - 1UL;
-      if( FD_UNLIKELY(proposed_lockouts_indexes_to_filter[ proposed_lockouts_index ]>=filter_votes_index ) ) {
-        return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
+      /* Once the slot in `vote_state_update.lockouts` is found, bump to the next slot
+         in `vote_state_update.lockouts` and continue. If we were checking the root,
+         start checking the vote state instead. */
+      if( has_root_to_check ) {
+        has_root_to_check = 0;
+        root_to_check     = ULONG_MAX;
+      } else {
+        proposed_lockouts_index = fd_ulong_checked_add_expect(
+          proposed_lockouts_index,
+            1,
+            "`proposed_lockouts_index` is bounded by `MAX_LOCKOUT_HISTORY` "
+            "when match is found in SlotHashes history" );
+        slot_hashes_index = fd_ulong_checked_sub_expect(
+          slot_hashes_index,
+            1,
+            "`slot_hashes_index` is positive when match is found in SlotHashes history" );
       }
-
-      deq_fd_vote_lockout_t_pop_idx_tail( proposed_lockouts, proposed_lockouts_indexes_to_filter[ proposed_lockouts_index ] );
-      filter_votes_index--;
     }
-  } FD_SPAD_FRAME_END;
+  }
+
+  // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L372
+  if( proposed_lockouts_index != deq_fd_vote_lockout_t_cnt( proposed_lockouts ) ) {
+    /* The last vote slot in the update did not exist in SlotHashes */
+    ctx->txn_ctx->custom_err = FD_VOTE_ERR_SLOTS_MISMATCH;
+    return FD_EXECUTOR_INSTR_ERR_CUSTOM_ERR;
+  }
+
+  // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L401
+  if( memcmp( &deq_fd_slot_hash_t_peek_index_const( slot_hashes, slot_hashes_index )->hash,
+      proposed_hash,
+      sizeof( fd_hash_t ) ) != 0 ) {
+    /* This means the newest vote in the slot has a match that
+       doesn't match the expected hash for that slot on this fork */
+    ctx->txn_ctx->custom_err = FD_VOTE_ERR_SLOTS_HASH_MISMATCH;
+    return FD_EXECUTOR_INSTR_ERR_CUSTOM_ERR;
+  }
+
+  // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L418
+  /* Filter out the irrelevant votes */
+  proposed_lockouts_index = 0UL;
+  ulong filter_votes_index = deq_fd_vote_lockout_t_cnt( proposed_lockouts );
+
+  /* We need to iterate backwards here because proposed_lockouts_indexes_to_filter[ i ] is a
+     strictly increasing value. Forward iterating can lead to the proposed lockout indicies to get
+     shifted leading to popping the wrong proposed lockouts or out of bounds accessing. We need
+     to be sure of handling underflow in this case. */
+
+  for( ulong i=filter_index; i>0UL && filter_votes_index>0UL; i-- ) {
+    proposed_lockouts_index = i - 1UL;
+    if( FD_UNLIKELY(proposed_lockouts_indexes_to_filter[ proposed_lockouts_index ]>=filter_votes_index ) ) {
+      return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
+    }
+
+    deq_fd_vote_lockout_t_pop_idx_tail( proposed_lockouts, proposed_lockouts_indexes_to_filter[ proposed_lockouts_index ] );
+    filter_votes_index--;
+  }
 
   return FD_EXECUTOR_INSTR_SUCCESS;
 }
@@ -1821,7 +1810,7 @@ verify_and_get_vote_state( fd_borrowed_account_t *       vote_account,
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L1098
   fd_pubkey_t * authorized_voter = NULL;
-  rc = get_and_update_authorized_voter( vote_state, clock->epoch, &authorized_voter, ctx );
+  rc = get_and_update_authorized_voter( vote_state, clock->epoch, &authorized_voter );
   if( FD_UNLIKELY( rc ) ) return rc;
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L1099
