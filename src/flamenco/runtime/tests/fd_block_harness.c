@@ -620,7 +620,7 @@ fd_runtime_fuzz_build_leader_schedule_effects( fd_solfuzz_runner_t *            
       fd_runtime_fuzz_load_account( acc, runner->funk, xid, &test_ctx->acct_states[i], 1 );
       fd_pubkey_t pubkey;
       memcpy( &pubkey, test_ctx->acct_states[i].address, sizeof(fd_pubkey_t) );
-      fd_runtime_fuzz_block_register_vote_account( runner->funk, xid, tmp_vs, &pubkey, runner->spad );
+      fd_runtime_fuzz_block_register_vote_account( runner->funk, xid, tmp_vs, &pubkey );
     }
     fd_stake_delegations_t * stake_delegations =
         fd_stake_delegations_join(
