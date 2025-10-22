@@ -1896,11 +1896,7 @@ do_process_vote_state_update( fd_vote_state_t *           vote_state,
   if( FD_UNLIKELY( rc ) ) return rc;
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L1177
-  uchar * deque_mem = fd_spad_alloc( ctx->txn_ctx->spad,
-                                     deq_fd_landed_vote_t_align(),
-                                     deq_fd_landed_vote_t_footprint( deq_fd_vote_lockout_t_cnt( vote_state_update->lockouts ) ) );
-
-  fd_landed_vote_t * landed_votes = deq_fd_landed_vote_t_join( deq_fd_landed_vote_t_new( deque_mem, deq_fd_vote_lockout_t_cnt( vote_state_update->lockouts ) ) );
+  fd_landed_vote_t * landed_votes = deq_fd_landed_vote_t_join( deq_fd_landed_vote_t_new( ctx->txn_ctx->exec_stack->vote_program.landed_votes_mem2, deq_fd_vote_lockout_t_cnt( vote_state_update->lockouts ) ) );
   for( deq_fd_vote_lockout_t_iter_t iter =
            deq_fd_vote_lockout_t_iter_init( vote_state_update->lockouts );
        !deq_fd_vote_lockout_t_iter_done( vote_state_update->lockouts, iter );
@@ -2076,7 +2072,7 @@ process_tower_sync( fd_borrowed_account_t *       vote_account,
 int
 fd_vote_decode_compact_update( fd_compact_vote_state_update_t * compact_update,
                                fd_vote_state_update_t *         vote_update,
-                               fd_exec_instr_ctx_t const *      ctx /* spad */ ) {
+                               fd_exec_instr_ctx_t const *      ctx ) {
   // Taken from:
   // https://github.com/anza-xyz/agave/blob/v2.0.1/sdk/program/src/vote/state/mod.rs#L954
   if( compact_update->root != ULONG_MAX ) {
@@ -2090,10 +2086,7 @@ fd_vote_decode_compact_update( fd_compact_vote_state_update_t * compact_update,
   ulong lockouts_len = compact_update->lockouts_len;
   ulong lockouts_max = fd_ulong_max( lockouts_len, MAX_LOCKOUT_HISTORY );
 
-  uchar * deque_mem = fd_spad_alloc( ctx->txn_ctx->spad,
-                                     deq_fd_vote_lockout_t_align(),
-                                     deq_fd_vote_lockout_t_footprint( lockouts_max ) );
-  vote_update->lockouts = deq_fd_vote_lockout_t_join( deq_fd_vote_lockout_t_new( deque_mem, lockouts_max ) );
+  vote_update->lockouts = deq_fd_vote_lockout_t_join( deq_fd_vote_lockout_t_new( ctx->txn_ctx->exec_stack->vote_program.vote_lockout_mem, lockouts_max ) );
   ulong slot            = fd_ulong_if( vote_update->has_root, vote_update->root, 0 );
 
   for( ulong i=0; i < lockouts_len; ++i ) {
