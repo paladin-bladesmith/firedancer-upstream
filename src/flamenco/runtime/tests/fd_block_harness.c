@@ -4,6 +4,7 @@
 #include "../fd_runtime.h"
 #include "../fd_system_ids.h"
 #include "../fd_txn_account.h"
+#include "../fd_runtime_stack.h"
 #include "../program/fd_stake_program.h"
 #include "../program/fd_vote_program.h"
 #include "../sysvar/fd_sysvar_epoch_schedule.h"

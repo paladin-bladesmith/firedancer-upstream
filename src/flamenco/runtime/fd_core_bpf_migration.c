@@ -1,6 +1,7 @@
 #include "sysvar/fd_sysvar_rent.h"
 #include "program/fd_bpf_loader_program.h"
 #include "program/fd_builtin_programs.h"
+#include "fd_runtime_stack.h"
 #include "fd_pubkey_utils.h"
 #include "fd_system_ids.h"
 #include <assert.h>
@@ -16,27 +17,16 @@ get_program_data_address( fd_pubkey_t const * program_addr ) {
   return out;
 }
 
-struct tmp_account {
-  fd_pubkey_t       addr;
-  fd_account_meta_t meta;
-  uchar             data[FD_RUNTIME_ACC_SZ_MAX]__attribute__((aligned(8UL)));
-  ulong             data_sz;
-};
-typedef struct tmp_account tmp_account_t;
-FD_STATIC_ASSERT( sizeof(tmp_account_t)  == MIGRATION_ACCOUNT_FOOTPRINT, "tmp_account_t size mismatch" );
-FD_STATIC_ASSERT( alignof(tmp_account_t) == MIGRATION_ACCOUNT_ALIGN,     "tmp_account_t alignment mismatch" );
-
-
-tmp_account_t *
-tmp_account_new( tmp_account_t * acc,
-                 ulong           acc_sz ) {
+fd_tmp_account_t *
+tmp_account_new( fd_tmp_account_t * acc,
+                 ulong              acc_sz ) {
   acc->data_sz = acc_sz;
   fd_memset( acc->data, 0, acc_sz );
   return acc;
 }
 
-tmp_account_t *
-tmp_account_read( tmp_account_t *           acc,
+fd_tmp_account_t *
+tmp_account_read( fd_tmp_account_t *        acc,
                   fd_funk_t *               funk,
                   fd_funk_txn_xid_t const * xid,
                   fd_pubkey_t const *       addr ) {
@@ -61,7 +51,7 @@ tmp_account_read( tmp_account_t *           acc,
 }
 
 void
-tmp_account_store( tmp_account_t *           acc,
+tmp_account_store( fd_tmp_account_t *        acc,
                    fd_funk_t *               funk,
                    fd_funk_txn_xid_t const * xid,
                    fd_bank_t *               bank,
@@ -100,10 +90,10 @@ tmp_account_store( tmp_account_t *           acc,
 /* https://github.com/anza-xyz/agave/blob/v3.0.2/runtime/src/bank/builtins/core_bpf_migration/target_core_bpf.rs#L12 */
 
 struct target_core_bpf {
-  fd_pubkey_t     program_address;
-  tmp_account_t * program_data_account;
-  fd_pubkey_t     upgrade_authority_address;
-  uint            has_upgrade_authority_address : 1;
+  fd_pubkey_t        program_address;
+  fd_tmp_account_t * program_data_account;
+  fd_pubkey_t        upgrade_authority_address;
+  uint               has_upgrade_authority_address : 1;
 };
 
 typedef struct target_core_bpf target_core_bpf_t;
@@ -111,8 +101,8 @@ typedef struct target_core_bpf target_core_bpf_t;
 /* https://github.com/anza-xyz/agave/blob/v3.0.2/runtime/src/bank/builtins/core_bpf_migration/target_builtin.rs#L13 */
 
 struct target_builtin {
-  tmp_account_t * program_account;
-  fd_pubkey_t     program_data_address;
+  fd_tmp_account_t * program_account;
+  fd_pubkey_t        program_data_address;
 };
 
 typedef struct target_builtin target_builtin_t;
@@ -129,7 +119,7 @@ target_builtin_new_checked( target_builtin_t *        target_builtin,
 
   /* https://github.com/anza-xyz/agave/blob/v3.0.2/runtime/src/bank/builtins/core_bpf_migration/target_builtin.rs#L27-L49 */
 
-  tmp_account_t * program_account = (tmp_account_t *)runtime_stack->bpf_migration.program_account;
+  fd_tmp_account_t * program_account = &runtime_stack->bpf_migration.program_account;
   switch( migration_target ) {
   case FD_CORE_BPF_MIGRATION_TARGET_BUILTIN:
     if( FD_UNLIKELY( !tmp_account_read( program_account, funk, xid, program_address ) ) ) {
@@ -198,8 +188,8 @@ target_builtin_new_checked( target_builtin_t *        target_builtin,
 
 /* https://github.com/anza-xyz/agave/blob/v3.0.2/runtime/src/bank/builtins/core_bpf_migration/source_buffer.rs#L22-L49 */
 
-static tmp_account_t *
-source_buffer_new_checked( tmp_account_t *           acc,
+static fd_tmp_account_t *
+source_buffer_new_checked( fd_tmp_account_t *        acc,
                            fd_funk_t *               funk,
                            fd_funk_txn_xid_t const * xid,
                            fd_pubkey_t const *       pubkey ) {
@@ -233,8 +223,8 @@ source_buffer_new_checked( tmp_account_t *           acc,
 
 /* https://github.com/anza-xyz/agave/blob/v2.1.0/runtime/src/bank/builtins/core_bpf_migration/mod.rs#L82-L95 */
 
-static tmp_account_t *
-new_target_program_account( tmp_account_t *           acc,
+static fd_tmp_account_t *
+new_target_program_account( fd_tmp_account_t *        acc,
                             target_builtin_t const *  target,
                             fd_rent_t const *         rent ) {
   /* https://github.com/anza-xyz/agave/blob/v2.1.0/runtime/src/bank/builtins/core_bpf_migration/mod.rs#L86-L88 */
@@ -256,12 +246,12 @@ new_target_program_account( tmp_account_t *           acc,
 }
 
 /* https://github.com/anza-xyz/agave/blob/v2.1.0/runtime/src/bank/builtins/core_bpf_migration/mod.rs#L108-L153 */
-static tmp_account_t *
-new_target_program_data_account( tmp_account_t *       acc,
-                                 tmp_account_t const * source,
-                                 fd_pubkey_t const *   upgrade_authority_address,
-                                 fd_rent_t const *     rent,
-                                 ulong                 slot ) {
+static fd_tmp_account_t *
+new_target_program_data_account( fd_tmp_account_t *       acc,
+                                 fd_tmp_account_t const * source,
+                                 fd_pubkey_t const *      upgrade_authority_address,
+                                 fd_rent_t const *        rent,
+                                 ulong                    slot ) {
   ulong const buffer_metadata_sz = BUFFER_METADATA_SIZE;
 
   if( FD_UNLIKELY( source->data_sz < buffer_metadata_sz ) )
@@ -335,7 +325,7 @@ migrate_builtin_to_core_bpf1( fd_core_bpf_migration_config_t const * config,
       runtime_stack ) ) )
     return;
 
-  tmp_account_t * source = (tmp_account_t *)runtime_stack->bpf_migration.source;
+  fd_tmp_account_t * source = &runtime_stack->bpf_migration.source;
   if( FD_UNLIKELY( !source_buffer_new_checked(
       source,
       funk, xid,
@@ -345,14 +335,14 @@ migrate_builtin_to_core_bpf1( fd_core_bpf_migration_config_t const * config,
   fd_rent_t const * rent = fd_bank_rent_query( bank );
   ulong const       slot = fd_bank_slot_get  ( bank );
 
-  tmp_account_t * new_target_program = (tmp_account_t *)runtime_stack->bpf_migration.new_target_program;
+  fd_tmp_account_t * new_target_program = &runtime_stack->bpf_migration.new_target_program;
   if( FD_UNLIKELY( !new_target_program_account(
       new_target_program,
       target,
       rent ) ) )
     return;
 
-  tmp_account_t * new_target_program_data = (tmp_account_t *)runtime_stack->bpf_migration.new_target_program_data;
+  fd_tmp_account_t * new_target_program_data = &runtime_stack->bpf_migration.new_target_program_data;
   if( FD_UNLIKELY( !new_target_program_data_account(
       new_target_program_data,
       source,
@@ -424,7 +414,7 @@ migrate_builtin_to_core_bpf1( fd_core_bpf_migration_config_t const * config,
   /* Write back accounts */
   tmp_account_store( new_target_program,      funk, xid, bank, capture_ctx );
   tmp_account_store( new_target_program_data, funk, xid, bank, capture_ctx );
-  tmp_account_t * empty = (tmp_account_t *)runtime_stack->bpf_migration.empty;
+  fd_tmp_account_t * empty = &runtime_stack->bpf_migration.empty;
   tmp_account_new( empty, 0UL );
   empty->addr = source->addr;
   tmp_account_store( empty, funk, xid, bank, capture_ctx );

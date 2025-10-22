@@ -5,6 +5,7 @@
 #include "fd_hashes.h"
 #include "fd_runtime_err.h"
 #include "fd_runtime_init.h"
+#include "fd_runtime_stack.h"
 
 #include "fd_executor.h"
 #include "sysvar/fd_sysvar_cache.h"

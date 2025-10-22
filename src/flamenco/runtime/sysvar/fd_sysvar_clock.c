@@ -1,6 +1,7 @@
 #include "fd_sysvar.h"
 #include "fd_sysvar_clock.h"
 #include "fd_sysvar_epoch_schedule.h"
+#include "../fd_runtime_stack.h"
 #include "../fd_acc_mgr.h"
 #include "../fd_system_ids.h"
 

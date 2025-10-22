@@ -5,7 +5,6 @@
 
 #include "fd_runtime_err.h"
 #include "fd_runtime_init.h"
-#include "fd_runtime_stack.h"
 #include "fd_rocksdb.h"
 #include "fd_acc_mgr.h"
 #include "fd_hashes.h"

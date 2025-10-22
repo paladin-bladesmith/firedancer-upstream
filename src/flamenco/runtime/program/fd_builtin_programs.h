@@ -48,6 +48,14 @@ struct fd_precompile_program {
 };
 typedef struct fd_precompile_program fd_precompile_program_t;
 
+struct fd_tmp_account {
+  fd_pubkey_t       addr;
+  fd_account_meta_t meta;
+  uchar             data[FD_RUNTIME_ACC_SZ_MAX]__attribute__((aligned(8UL)));
+  ulong             data_sz;
+};
+typedef struct fd_tmp_account fd_tmp_account_t;
+
 FD_PROTOTYPES_BEGIN
 
 /* Initialize the builtin program accounts */
