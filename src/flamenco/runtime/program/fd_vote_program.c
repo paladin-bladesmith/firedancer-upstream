@@ -1,6 +1,7 @@
 #include "fd_vote_program.h"
 #include "../fd_borrowed_account.h"
 #include "../fd_executor.h"
+#include "../fd_runtime_stack.h"
 #include "../fd_pubkey_utils.h"
 #include "../sysvar/fd_sysvar_rent.h"
 #include "../sysvar/fd_sysvar.h"

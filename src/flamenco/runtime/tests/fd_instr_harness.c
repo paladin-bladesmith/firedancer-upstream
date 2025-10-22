@@ -4,6 +4,7 @@
 #include "fd_solfuzz_private.h"
 #include "fd_instr_harness.h"
 #include "../fd_executor.h"
+#include "../fd_runtime_stack.h"
 #include "../context/fd_exec_txn_ctx.h"
 #include "../program/fd_bpf_loader_program.h"
 #include "../sysvar/fd_sysvar.h"

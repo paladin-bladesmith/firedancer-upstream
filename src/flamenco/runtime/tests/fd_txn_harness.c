@@ -3,6 +3,7 @@
 #include "fd_txn_harness.h"
 #include "../fd_runtime.h"
 #include "../fd_executor.h"
+#include "../fd_runtime_stack.h"
 #include "../fd_txn_account.h"
 #include "../fd_cost_tracker.h"
 #include "../program/fd_builtin_programs.h"

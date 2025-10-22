@@ -4,6 +4,7 @@
 #include "../types/fd_types_custom.h"
 #include "../stakes/fd_vote_states.h"
 #include "sysvar/fd_sysvar_clock.h"
+#include "program/fd_builtin_programs.h"
 #include "fd_runtime_const.h"
 
 /* fd_runtime_stack_t serves as stack memory to store temporary data
@@ -22,13 +23,11 @@ union fd_runtime_stack {
     /* Staging memory for bpf migration.  This is used to store and
        stage various accounts which is required for deploying a new BPF
        program at the epoch boundary. */
-    #define MIGRATION_ACCOUNT_FOOTPRINT (10485856UL)
-    #define MIGRATION_ACCOUNT_ALIGN     (8UL)
-    uchar source                 [ MIGRATION_ACCOUNT_FOOTPRINT ] __attribute__((aligned(MIGRATION_ACCOUNT_ALIGN)));
-    uchar program_account        [ MIGRATION_ACCOUNT_FOOTPRINT ] __attribute__((aligned(MIGRATION_ACCOUNT_ALIGN)));
-    uchar new_target_program     [ MIGRATION_ACCOUNT_FOOTPRINT ] __attribute__((aligned(MIGRATION_ACCOUNT_ALIGN)));
-    uchar new_target_program_data[ MIGRATION_ACCOUNT_FOOTPRINT ] __attribute__((aligned(MIGRATION_ACCOUNT_ALIGN)));
-    uchar empty                  [ MIGRATION_ACCOUNT_FOOTPRINT ] __attribute__((aligned(MIGRATION_ACCOUNT_ALIGN)));
+    fd_tmp_account_t source;
+    fd_tmp_account_t program_account;
+    fd_tmp_account_t new_target_program;
+    fd_tmp_account_t new_target_program_data;
+    fd_tmp_account_t empty;
   } bpf_migration;
 
   struct {

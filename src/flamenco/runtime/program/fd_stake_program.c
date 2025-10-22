@@ -6,6 +6,7 @@
 #include "../fd_executor.h"
 #include "../fd_pubkey_utils.h"
 #include "../fd_system_ids.h"
+#include "../fd_runtime_stack.h"
 #include "fd_stake_program.h"
 #include "fd_vote_program.h"
 #include "../sysvar/fd_sysvar_epoch_schedule.h"

@@ -6,6 +6,7 @@
 #include "../../flamenco/runtime/context/fd_capture_ctx.h"
 #include "../../flamenco/runtime/fd_bank.h"
 #include "../../flamenco/runtime/fd_runtime.h"
+#include "../../flamenco/runtime/fd_runtime_stack.h"
 #include "../../disco/metrics/fd_metrics.h"
 
 #include "../../funk/fd_funk.h"

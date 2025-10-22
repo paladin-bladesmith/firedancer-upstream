@@ -3,11 +3,12 @@
 
 /* Provide the actual record map implementation */
 
-#define POOL_NAME          fd_funk_rec_pool
-#define POOL_ELE_T         fd_funk_rec_t
-#define POOL_IDX_T         uint
-#define POOL_NEXT          map_next
-#define POOL_IMPL_STYLE    2
+#define POOL_NAME       fd_funk_rec_pool
+#define POOL_ELE_T      fd_funk_rec_t
+#define POOL_IDX_T      uint
+#define POOL_NEXT       map_next
+#define POOL_IMPL_STYLE 2
+#define POOL_LAZY       1
 #include "../util/tmpl/fd_pool_para.c"
 
 #define MAP_NAME              fd_funk_rec_map
@@ -66,7 +67,7 @@ fd_funk_rec_key_set_pair( fd_funk_xid_key_pair_t *  key_pair,
   fd_funk_rec_key_copy( key_pair->key, key );
 }
 
-fd_funk_rec_t const *
+fd_funk_rec_t *
 fd_funk_rec_query_try( fd_funk_t *               funk,
                        fd_funk_txn_xid_t const * xid,
                        fd_funk_rec_key_t const * key,
@@ -91,7 +92,7 @@ fd_funk_rec_query_try( fd_funk_t *               funk,
     if( err == FD_MAP_ERR_AGAIN ) continue;
     FD_LOG_CRIT(( "query returned err %d", err ));
   }
-  return fd_funk_rec_map_query_ele_const( query );
+  return fd_funk_rec_map_query_ele( query );
 }
 
 
@@ -206,40 +207,28 @@ found:
   return res;
 }
 
-fd_funk_rec_t const *
+uchar const *
 fd_funk_rec_query_copy( fd_funk_t *               funk,
                         fd_funk_txn_xid_t const * xid,
                         fd_funk_rec_key_t const * key,
-                        fd_valloc_t               valloc,
+                        uchar *                   out,
+                        ulong                     out_max,
                         ulong *                   sz_out ) {
   *sz_out = ULONG_MAX;
   fd_funk_xid_key_pair_t pair[1];
   fd_funk_rec_key_set_pair( pair, xid, key );
 
-  void * last_copy = NULL;
-  ulong last_copy_sz = 0;
   for(;;) {
     fd_funk_rec_query_t query[1];
     int err = fd_funk_rec_map_query_try( funk->rec_map, pair, NULL, query, 0 );
-    if( err == FD_MAP_ERR_KEY )   {
-      if( last_copy ) fd_valloc_free( valloc, last_copy );
-      return NULL;
-    }
+    if( err == FD_MAP_ERR_KEY   ) return NULL;
     if( err == FD_MAP_ERR_AGAIN ) continue;
-    if( err != FD_MAP_SUCCESS )   FD_LOG_CRIT(( "query returned err %d", err ));
+    if( err != FD_MAP_SUCCESS   ) FD_LOG_CRIT(( "query returned err %d", err ));
     fd_funk_rec_t const * rec = fd_funk_rec_map_query_ele_const( query );
-    ulong sz = fd_funk_val_sz( rec );
-    void * copy;
-    if( sz <= last_copy_sz ) {
-      copy = last_copy;
-    } else {
-      if( last_copy ) fd_valloc_free( valloc, last_copy );
-      copy = last_copy = fd_valloc_malloc( valloc, 1, sz );
-      last_copy_sz = sz;
-    }
-    memcpy( copy, fd_funk_val( rec, fd_funk_wksp( funk ) ), sz );
+    ulong sz = fd_ulong_min( fd_funk_val_sz( rec ), out_max ); /* FIXME REMOVE SILENT TRUNCATION */
+    memcpy( out, fd_funk_val( rec, fd_funk_wksp( funk ) ), sz );
     *sz_out = sz;
-    if( !fd_funk_rec_query_test( query ) ) return copy;
+    if( !fd_funk_rec_query_test( query ) ) return out;
   }
 }
 
