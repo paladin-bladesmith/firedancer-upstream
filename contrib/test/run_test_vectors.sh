@@ -24,19 +24,23 @@ fi
 mkdir -p dump
 
 GIT_REF=${GIT_REF:-$(cat contrib/test/test-vectors-commit-sha.txt)}
+REPO_URL="https://github.com/firedancer-io/test-vectors.git"
 
 echo $GIT_REF
 
+# Prepare local repo and enter it
 if [ ! -f dump/test-vectors/README.md ]; then
   cd dump
-  git clone -q --depth=1 https://github.com/firedancer-io/test-vectors.git
+  git clone -q --no-tags --depth=1 "$REPO_URL" test-vectors
   cd test-vectors
 else
   cd dump/test-vectors
 fi
 
-git fetch origin $GIT_REF
-git checkout -q $GIT_REF
+if ! git checkout -q $GIT_REF; then
+  git remote update
+  git checkout -q $GIT_REF
+fi
 cd ../..
 
 WKSP=run-test-vectors

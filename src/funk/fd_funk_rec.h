@@ -61,11 +61,12 @@ FD_STATIC_ASSERT( sizeof(fd_funk_rec_t) == 3U*FD_FUNK_REC_ALIGN, record size is 
    transaction id of all the records that were not updated by the
    publish.) */
 
-#define POOL_NAME          fd_funk_rec_pool
-#define POOL_ELE_T         fd_funk_rec_t
-#define POOL_IDX_T         uint
-#define POOL_NEXT          map_next
-#define POOL_IMPL_STYLE    1
+#define POOL_NAME       fd_funk_rec_pool
+#define POOL_ELE_T      fd_funk_rec_t
+#define POOL_IDX_T      uint
+#define POOL_NEXT       map_next
+#define POOL_IMPL_STYLE 1
+#define POOL_LAZY       1
 #include "../util/tmpl/fd_pool_para.c"
 
 #define MAP_NAME              fd_funk_rec_map
@@ -179,7 +180,7 @@ fd_funk_rec_modify_publish( fd_funk_rec_query_t * query );
    records). fd_funk_rec_query_try will still return the record in this
    case, and the application should check for the flag. */
 
-fd_funk_rec_t const *
+fd_funk_rec_t *
 fd_funk_rec_query_try( fd_funk_t *               funk,
                        fd_funk_txn_xid_t const * xid,
                        fd_funk_rec_key_t const * key,
@@ -221,18 +222,14 @@ fd_funk_rec_query_try_global( fd_funk_t const *         funk,
                               fd_funk_rec_query_t *     query );
 
 /* fd_funk_rec_query_copy queries the in-preparation transaction pointed to
-   by txn for the record whose key matches the key pointed to by key.
+   by txn for the record whose key matches the key pointed to by key. */
 
-   The contents of the record are safely copied into space allocated
-   with the valloc, and a pointer to that space is returned. If there
-   is an error, NULL is returned. The size of the record is returned
-   in sz_out. */
-
-fd_funk_rec_t const *
+uchar const *
 fd_funk_rec_query_copy( fd_funk_t *               funk,
                         fd_funk_txn_xid_t const * xid,
                         fd_funk_rec_key_t const * key,
-                        fd_valloc_t               valloc,
+                        uchar *                   out,
+                        ulong                     out_max,
                         ulong *                   sz_out );
 
 /* fd_funk_rec_{pair,xid,key} returns a pointer in the local address
