@@ -148,28 +148,9 @@ from_vote_state_1_14_11( fd_vote_state_t *         vote_state,
 /**********************************************************************/
 
 /* https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L1074 */
-static fd_vote_state_versioned_t *
+static int
 get_state( fd_txn_account_t const * self,
-           fd_spad_t *              spad,
-           int *                    err ) {
-  int decode_err;
-  fd_vote_state_versioned_t * res = fd_bincode_decode_spad(
-      vote_state_versioned, spad,
-      fd_txn_account_get_data( self ),
-      fd_txn_account_get_data_len( self ),
-      &decode_err );
-  if( FD_UNLIKELY( decode_err ) ) {
-    *err = FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
-    return NULL;
-  }
-  *err = FD_EXECUTOR_INSTR_SUCCESS;
-  return res;
-}
-
-int
-get_state2( fd_txn_account_t const *    self,
-            uchar *                     res FD_PARAM_UNUSED ) {
-
+            uchar *                 res ) {
 
   fd_bincode_decode_ctx_t decode = {
     .data    = fd_txn_account_get_data( self ),
@@ -182,9 +163,7 @@ get_state2( fd_txn_account_t const *    self,
     return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
   }
 
-  if( FD_UNLIKELY( total_sz>FD_VOTE_STATE_VERSIONED_FOOTPRINT ) ) {
-    FD_LOG_WARNING(( "Vote account data is too large %lu", total_sz ));
-  }
+  FD_TEST( total_sz<=FD_VOTE_STATE_VERSIONED_FOOTPRINT );
 
   fd_vote_state_versioned_decode( res, &decode );
 
@@ -193,8 +172,8 @@ get_state2( fd_txn_account_t const *    self,
 }
 
 #define vsv_get_state( self, vsv ) \
-  uchar vsv_mem[FD_VOTE_STATE_VERSIONED_FOOTPRINT * 4] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN))); \
-  int err = get_state2( self, vsv_mem ); \
+  uchar vsv_mem[FD_VOTE_STATE_VERSIONED_FOOTPRINT] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN))); \
+  int err = get_state( self, vsv_mem ); \
   vsv = err ? NULL : (fd_vote_state_versioned_t *)vsv_mem;
 
 static int
@@ -256,6 +235,29 @@ authorized_voters_new( ulong                         epoch,
   ele->prio   = (ulong)&ele->pubkey;
   fd_vote_authorized_voters_treap_ele_insert(
       authorized_voters->treap, ele, authorized_voters->pool );
+}
+
+static fd_vote_authorized_voters_t *
+authorized_voters_new2( ulong                         epoch,
+                        fd_pubkey_t const *           pubkey,
+                        uchar *                       mem ) {
+
+  FD_SCRATCH_ALLOC_INIT( l, mem );
+  fd_vote_authorized_voters_t * authorized_voters = FD_SCRATCH_ALLOC_APPEND( l, fd_vote_authorized_voters_align(),      sizeof(fd_vote_authorized_voters_t) );
+  void *                        pool_mem          = FD_SCRATCH_ALLOC_APPEND( l, fd_vote_authorized_voters_pool_align(), fd_vote_authorized_voters_pool_footprint( FD_VOTE_AUTHORIZED_VOTERS_MIN ) );
+  void *                        treap_mem         = FD_SCRATCH_ALLOC_APPEND( l, fd_vote_authorized_voters_treap_align(), fd_vote_authorized_voters_treap_footprint( FD_VOTE_AUTHORIZED_VOTERS_MIN ) );
+
+  authorized_voters->pool  = fd_vote_authorized_voters_pool_join( fd_vote_authorized_voters_pool_new( pool_mem, FD_VOTE_AUTHORIZED_VOTERS_MIN ) );
+  authorized_voters->treap = fd_vote_authorized_voters_treap_join( fd_vote_authorized_voters_treap_new( treap_mem, FD_VOTE_AUTHORIZED_VOTERS_MIN ) );
+  if( 0 == fd_vote_authorized_voters_pool_free( authorized_voters->pool ) ) {
+    FD_LOG_ERR(( "Authorized_voter pool is empty" ));
+  }
+  fd_vote_authorized_voter_t * ele = fd_vote_authorized_voters_pool_ele_acquire( authorized_voters->pool );
+  ele->epoch  = epoch;
+  ele->pubkey = *pubkey;
+  ele->prio   = (ulong)&ele->pubkey;
+  fd_vote_authorized_voters_treap_ele_insert( authorized_voters->treap, ele, authorized_voters->pool );
+  return authorized_voters;
 }
 
 static inline int
@@ -406,6 +408,39 @@ landed_votes_from_lockouts( fd_vote_lockout_t * lockouts,
   return landed_votes;
 }
 
+static fd_landed_vote_t *
+landed_votes_from_lockouts2( fd_vote_lockout_t * lockouts,
+                            uchar *              mem ) {
+  if( !lockouts ) return NULL;
+
+  /* Allocate MAX_LOCKOUT_HISTORY (sane case) by default.  In case the
+     vote account is corrupt, allocate as many entries are needed. */
+
+  ulong cnt = deq_fd_vote_lockout_t_cnt( lockouts );
+        cnt = fd_ulong_max( cnt, MAX_LOCKOUT_HISTORY );
+
+  fd_landed_vote_t * landed_votes = deq_fd_landed_vote_t_join( deq_fd_landed_vote_t_new( mem, cnt ) );
+  if( FD_UNLIKELY( !landed_votes ) ) {
+    FD_LOG_CRIT(( "failed to join landed votes" ));
+  }
+
+  for( deq_fd_vote_lockout_t_iter_t iter = deq_fd_vote_lockout_t_iter_init( lockouts );
+       !deq_fd_vote_lockout_t_iter_done( lockouts, iter );
+       iter = deq_fd_vote_lockout_t_iter_next( lockouts, iter ) ) {
+    fd_vote_lockout_t const * ele = deq_fd_vote_lockout_t_iter_ele_const( lockouts, iter );
+
+    fd_landed_vote_t * elem = deq_fd_landed_vote_t_push_tail_nocopy( landed_votes );
+    fd_landed_vote_new( elem );
+
+    elem->latency                    = 0;
+    elem->lockout.slot               = ele->slot;
+    elem->lockout.confirmation_count = ele->confirmation_count;
+  }
+
+  return landed_votes;
+}
+
+
 // https://github.com/anza-xyz/agave/blob/v2.0.1/sdk/program/src/vote/state/vote_state_versions.rs#L70
 static inline int
 is_uninitialized( fd_vote_state_versioned_t * self ) {
@@ -474,6 +509,80 @@ convert_to_current( fd_vote_state_versioned_t * self,
       .authorized_withdrawer  = state->authorized_withdrawer,  /* copy */
       .commission             = state->commission,             /* copy */
       .votes                  = landed_votes_from_lockouts( state->votes, spad ),
+      .has_root_slot          = state->has_root_slot,          /* copy */
+      .root_slot              = state->root_slot,              /* copy */
+      .authorized_voters      = state->authorized_voters,      /* move */
+      .prior_voters           = state->prior_voters,           /* deep copy */
+      .epoch_credits          = state->epoch_credits,          /* move */
+      .last_timestamp         = state->last_timestamp          /* deep copy */
+    };
+
+    /* Move objects */
+    state->authorized_voters.treap = NULL;
+    state->authorized_voters.pool  = NULL;
+    state->epoch_credits           = NULL;
+
+    /* Emplace new vote state into target */
+    self->discriminant = fd_vote_state_versioned_enum_current;
+    self->inner.current = current;
+
+    break;
+  }
+  case fd_vote_state_versioned_enum_current:
+    break;
+  default:
+    FD_LOG_ERR(( "unsupported vote state version: %u", self->discriminant ));
+  }
+}
+
+static void FD_FN_UNUSED
+convert_to_current2( fd_vote_state_versioned_t * self,
+                     fd_exec_stack_t *           exec_stack ) {
+  switch( self->discriminant ) {
+  // https://github.com/anza-xyz/agave/blob/v2.0.1/sdk/program/src/vote/state/vote_state_versions.rs#L19
+  case fd_vote_state_versioned_enum_v0_23_5: {
+    fd_vote_state_0_23_5_t * state = &self->inner.v0_23_5;
+    // https://github.com/anza-xyz/agave/blob/v2.0.1/sdk/program/src/vote/state/vote_state_versions.rs#L21
+    fd_vote_authorized_voters_t * authorized_voters = authorized_voters_new2(
+        state->authorized_voter_epoch, &state->authorized_voter, exec_stack->vote_program.authorized_voters_mem );
+
+    /* Temporary to hold current */
+    // https://github.com/anza-xyz/agave/blob/v2.0.1/sdk/program/src/vote/state/vote_state_versions.rs#L23
+    fd_vote_state_t current = {
+      .node_pubkey           = state->node_pubkey,            /* copy */
+      .authorized_withdrawer = state->authorized_withdrawer,  /* copy */
+      .commission            = state->commission,             /* copy */
+      .votes                 = landed_votes_from_lockouts2( state->votes, exec_stack->vote_program.landed_votes_mem ),
+      .has_root_slot         = state->has_root_slot,  /* copy */
+      .root_slot             = state->root_slot,      /* copy */
+      .authorized_voters     = *authorized_voters,
+      .prior_voters = (fd_vote_prior_voters_t) {
+        .idx      = 31UL,
+        .is_empty = 1,
+      },
+      .epoch_credits  = state->epoch_credits,   /* move */
+      .last_timestamp = state->last_timestamp,  /* deep copy */
+    };
+
+    /* Move objects */
+    state->epoch_credits = NULL;
+
+    /* Emplace new vote state into target */
+    self->discriminant = fd_vote_state_versioned_enum_current;
+    self->inner.current = current;
+
+    break;
+  }
+  // https://github.com/anza-xyz/agave/blob/v2.0.1/sdk/program/src/vote/state/vote_state_versions.rs#L44
+  case fd_vote_state_versioned_enum_v1_14_11: {
+    fd_vote_state_1_14_11_t * state = &self->inner.v1_14_11;
+
+    /* Temporary to hold current */
+    fd_vote_state_t current = {
+      .node_pubkey            = state->node_pubkey,            /* copy */
+      .authorized_withdrawer  = state->authorized_withdrawer,  /* copy */
+      .commission             = state->commission,             /* copy */
+      .votes                  = landed_votes_from_lockouts2( state->votes, exec_stack->vote_program.landed_votes_mem ),
       .has_root_slot          = state->has_root_slot,          /* copy */
       .root_slot              = state->root_slot,              /* copy */
       .authorized_voters      = state->authorized_voters,      /* move */
@@ -1479,16 +1588,11 @@ authorize( fd_borrowed_account_t *       vote_account,
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L857
 
-  // uchar vsv_mem[FD_VOTE_STATE_VERSIONED_FOOTPRINT] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
-  // int err = get_state2( vote_account->acct, vsv_mem );
-  // if( FD_UNLIKELY( err ) ) return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
-  // fd_vote_state_versioned_t * vote_state_versioned = (fd_vote_state_versioned_t *)vsv_mem;
-
-  fd_vote_state_versioned_t * vote_state_versioned = get_state( vote_account->acct,
-                                                                ctx->txn_ctx->spad,
-                                                                &rc );
+  rc = get_state( vote_account->acct, ctx->txn_ctx->exec_stack->vote_program.vote_state_mem );
   if( FD_UNLIKELY( rc ) ) return rc;
-  convert_to_current( vote_state_versioned, ctx->txn_ctx->spad );
+  fd_vote_state_versioned_t * vote_state_versioned = (fd_vote_state_versioned_t *)ctx->txn_ctx->exec_stack->vote_program.vote_state_mem;
+
+  convert_to_current2( vote_state_versioned, ctx->txn_ctx->exec_stack );
   fd_vote_state_t * vote_state = &vote_state_versioned->inner.current;
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L861
@@ -1545,11 +1649,10 @@ update_validator_identity( fd_borrowed_account_t *     vote_account,
   int rc = 0;
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L900
-  fd_vote_state_versioned_t * vote_state_versioned = get_state( vote_account->acct,
-                                                                ctx->txn_ctx->spad,
-                                                                &rc );
+   rc = get_state( vote_account->acct, ctx->txn_ctx->exec_stack->vote_program.vote_state_mem );
   if( FD_UNLIKELY( rc ) ) return rc;
-  convert_to_current( vote_state_versioned, ctx->txn_ctx->spad );
+  fd_vote_state_versioned_t * vote_state_versioned = (fd_vote_state_versioned_t *)ctx->txn_ctx->exec_stack->vote_program.vote_state_mem;
+  convert_to_current2( vote_state_versioned, ctx->txn_ctx->exec_stack );
   fd_vote_state_t * vote_state = &vote_state_versioned->inner.current;
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L905
@@ -1596,9 +1699,10 @@ update_commission( fd_borrowed_account_t *     vote_account,
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L927
   int enforce_commission_update_rule = 1;
-  vote_state_versioned = get_state( vote_account->acct, ctx->txn_ctx->spad, &rc );
-  if ( FD_LIKELY( rc==FD_EXECUTOR_INSTR_SUCCESS ) ) {
-    convert_to_current( vote_state_versioned, ctx->txn_ctx->spad );
+  rc = get_state( vote_account->acct, ctx->txn_ctx->exec_stack->vote_program.vote_state_mem );
+  if( FD_LIKELY( rc==FD_EXECUTOR_INSTR_SUCCESS ) ) {
+    vote_state_versioned = (fd_vote_state_versioned_t *)ctx->txn_ctx->exec_stack->vote_program.vote_state_mem;
+    convert_to_current2( vote_state_versioned, ctx->txn_ctx->exec_stack );
     vote_state = &vote_state_versioned->inner.current;
     enforce_commission_update_rule = commission > vote_state->commission;
   }
@@ -1613,9 +1717,10 @@ update_commission( fd_borrowed_account_t *     vote_account,
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L949
   if( !vote_state ) {
-    vote_state_versioned = get_state( vote_account->acct, ctx->txn_ctx->spad, &rc );
+    rc = get_state( vote_account->acct, ctx->txn_ctx->exec_stack->vote_program.vote_state_mem );
     if( FD_UNLIKELY( rc ) ) return rc;
-    convert_to_current( vote_state_versioned, ctx->txn_ctx->spad );
+    vote_state_versioned = (fd_vote_state_versioned_t *)ctx->txn_ctx->exec_stack->vote_program.vote_state_mem;
+    convert_to_current2( vote_state_versioned, ctx->txn_ctx->exec_stack );
     vote_state = &vote_state_versioned->inner.current;
   }
 
@@ -1642,10 +1747,10 @@ withdraw( fd_exec_instr_ctx_t const *   ctx,
   int rc = 0;
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L1010
-  fd_vote_state_versioned_t * vote_state_versioned = get_state( vote_account->acct,
-                                                                ctx->txn_ctx->spad,
-                                                                &rc );
+  rc = get_state( vote_account->acct, ctx->txn_ctx->exec_stack->vote_program.vote_state_mem );
   if( FD_UNLIKELY( rc ) ) return rc;
+  fd_vote_state_versioned_t * vote_state_versioned = (fd_vote_state_versioned_t *)ctx->txn_ctx->exec_stack->vote_program.vote_state_mem;
+
   convert_to_current( vote_state_versioned, ctx->txn_ctx->spad );
   fd_vote_state_t * vote_state = &vote_state_versioned->inner.current;
 
@@ -1799,10 +1904,9 @@ initialize_account( fd_borrowed_account_t *       vote_account,
   }
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L1074
-  fd_vote_state_versioned_t * versioned = get_state( vote_account->acct,
-                                                     ctx->txn_ctx->spad,
-                                                     &rc );
+  rc = get_state( vote_account->acct, ctx->txn_ctx->exec_stack->vote_program.vote_state_mem );
   if( FD_UNLIKELY( rc ) ) return rc;
+  fd_vote_state_versioned_t * versioned = (fd_vote_state_versioned_t *)ctx->txn_ctx->exec_stack->vote_program.vote_state_mem;
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L1076
   if( FD_UNLIKELY( !is_uninitialized( versioned ) ) ) {
@@ -1840,10 +1944,9 @@ verify_and_get_vote_state( fd_borrowed_account_t *       vote_account,
   int rc = 0;
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L1091
-  fd_vote_state_versioned_t * versioned = get_state( vote_account->acct,
-                                                     ctx->txn_ctx->spad,
-                                                     &rc );
+  rc = get_state( vote_account->acct, ctx->txn_ctx->exec_stack->vote_program.vote_state_mem );
   if( FD_UNLIKELY( rc ) ) return rc;
+  fd_vote_state_versioned_t * versioned = (fd_vote_state_versioned_t *)ctx->txn_ctx->exec_stack->vote_program.vote_state_mem;
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L1093
   if( FD_UNLIKELY( is_uninitialized( versioned ) ) )
@@ -2834,13 +2937,12 @@ fd_vote_state_versions_is_correct_and_initialized( fd_txn_account_t * vote_accou
   return data_check && data_len_check;
 }
 
-int
-fd_vote_get_state( fd_txn_account_t const *      self,
-                   fd_spad_t *                   spad,
-                   fd_vote_state_versioned_t * * versioned /* out */ ) {
-  int err = 0;
-  *versioned = get_state( self, spad, &err );
-  return err;
+fd_vote_state_versioned_t *
+fd_vote_get_state( fd_txn_account_t const * self,
+                   uchar *                  mem /* out */ ) {
+
+  int err = get_state( self, mem );
+  return err ? NULL : (fd_vote_state_versioned_t *)mem;
 }
 
 void

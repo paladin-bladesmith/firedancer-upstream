@@ -37,10 +37,13 @@ fd_runtime_fuzz_instr_ctx_create( fd_solfuzz_runner_t *                runner,
   fd_progcache_txn_attach_child( runner->progcache_admin, &parent_xid, xid );
 
   /* Allocate contexts */
-  uchar *             txn_ctx_mem = fd_spad_alloc( runner->spad,FD_EXEC_TXN_CTX_ALIGN,   FD_EXEC_TXN_CTX_FOOTPRINT   );
+  uchar *             txn_ctx_mem = fd_spad_alloc( runner->spad, FD_EXEC_TXN_CTX_ALIGN,   FD_EXEC_TXN_CTX_FOOTPRINT   );
   fd_exec_txn_ctx_t * txn_ctx     = fd_exec_txn_ctx_join  ( fd_exec_txn_ctx_new  ( txn_ctx_mem ), runner->spad, fd_wksp_containing( runner->spad ) );
 
   ctx->txn_ctx = txn_ctx;
+
+  fd_exec_stack_t * exec_stack = fd_spad_alloc( runner->spad, alignof(fd_exec_stack_t), sizeof(fd_exec_stack_t) );
+  ctx->txn_ctx->exec_stack = exec_stack;
 
   /* Bank manager */
   fd_banks_clear_bank( runner->banks, runner->bank );
@@ -352,7 +355,7 @@ fd_solfuzz_instr_run( fd_solfuzz_runner_t * runner,
   fd_instr_info_t * instr = (fd_instr_info_t *) ctx->instr;
 
   /* Execute the test */
-  int exec_result = fd_execute_instr(ctx->txn_ctx, instr);
+  int exec_result = fd_execute_instr( ctx->txn_ctx, instr );
 
   /* Allocate space to capture outputs */
 

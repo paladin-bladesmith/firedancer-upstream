@@ -49,11 +49,30 @@ union fd_runtime_stack {
 };
 typedef union fd_runtime_stack fd_runtime_stack_t;
 
-union fd_exec_stack {
+struct fd_exec_stack {
   struct {
     uchar mem[ FD_RUNTIME_WRITABLE_ACCOUNTS_MAX ][ FD_RUNTIME_ACC_SZ_MAX ]__attribute__((aligned(8UL)));
   } accounts;
+
+  struct {
+    /* The vote program needs to have enough memory to store the worst
+       case size versioned vote state and then */
+    uchar vote_state_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
+
+    /* Memory used for converting a legacy vote state into the current
+       format. */
+    uchar landed_votes_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
+
+    uchar authorized_voters_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
+  } vote_program;
+
+  struct {
+    uchar vote_state_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
+    uchar vote_state_mem2[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
+    uchar vote_state_memc[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
+    uchar vote_state_memc2[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
+  } stake_program;
 };
-typedef union fd_exec_stack fd_exec_stack_t;
+typedef struct fd_exec_stack fd_exec_stack_t;
 
 #endif /* HEADER_fd_src_flamenco_runtime_fd_runtime_stack_h */

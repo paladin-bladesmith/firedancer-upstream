@@ -63,8 +63,7 @@ static void
 fd_runtime_fuzz_block_register_vote_account( fd_funk_t  *              funk,
                                              fd_funk_txn_xid_t const * xid,
                                              fd_vote_states_t *        vote_states,
-                                             fd_pubkey_t *             pubkey,
-                                             fd_spad_t *               spad ) {
+                                             fd_pubkey_t *             pubkey ) {
   fd_txn_account_t acc[1];
   if( FD_UNLIKELY( fd_txn_account_init_from_funk_readonly( acc, pubkey, funk, xid ) ) ) {
     return;
@@ -82,13 +81,6 @@ fd_runtime_fuzz_block_register_vote_account( fd_funk_t  *              funk,
 
   /* Account must be initialized correctly */
   if( FD_UNLIKELY( !fd_vote_state_versions_is_correct_and_initialized( acc ) ) ) {
-    return;
-  }
-
-  /* Get the vote state from the account data */
-  fd_vote_state_versioned_t * vsv = NULL;
-  int err = fd_vote_get_state( acc, spad, &vsv );
-  if( FD_UNLIKELY( err ) ) {
     return;
   }
 
@@ -295,8 +287,7 @@ fd_runtime_fuzz_block_ctx_create( fd_solfuzz_runner_t *                runner,
         funk,
         xid,
         vote_states,
-        &pubkey,
-        runner->spad );
+        &pubkey );
 
     /* Update the stake delegations cache for epoch T */
     fd_runtime_fuzz_block_register_stake_delegation( funk,
