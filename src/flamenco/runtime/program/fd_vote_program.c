@@ -1114,7 +1114,7 @@ check_and_filter_proposed_vote_state( fd_vote_state_t *           vote_state,
 
   for( ulong i=filter_index; i>0UL && filter_votes_index>0UL; i-- ) {
     proposed_lockouts_index = i - 1UL;
-    if( FD_UNLIKELY(proposed_lockouts_indexes_to_filter[ proposed_lockouts_index ]>=filter_votes_index ) ) {
+    if( FD_UNLIKELY( proposed_lockouts_indexes_to_filter[ proposed_lockouts_index ]>=filter_votes_index ) ) {
       return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
     }
 
@@ -1723,8 +1723,7 @@ process_vote( fd_vote_state_t *           vote_state,
      So, the footprint in our case is:
      fd_ulong_align_up( fd_ulong_align_up( 32UL, alignof(ulong) ) + sizeof(ulong)*154, alignof(DEQUE_(private_t)) );
      Which is equal to
-     fd_ulong_align_up( 32UL + 154 * 8UL, 8UL ) = 1264UL;
-     TODO: A much tighter bound can be derived. */
+     fd_ulong_align_up( 32UL + 154 * 8UL, 8UL ) = 1264UL; */
   #define VOTE_SLOTS_MAX             (FD_TXN_MTU/sizeof(ulong))
   #define VOTE_SLOTS_DEQUE_FOOTPRINT (1264UL )
   #define VOTE_SLOTS_DEQUE_ALIGN     (8UL)
@@ -2265,20 +2264,22 @@ fd_vote_program_execute( fd_exec_instr_ctx_t * ctx ) {
   if( FD_UNLIKELY( ctx->instr->data==NULL ) ) {
     return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
   }
+  if( FD_UNLIKELY( ctx->instr->data_sz>FD_TXN_MTU ) ) {
+    return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
+  }
 
-  int decode_result;
-  ulong decoded_sz;
-  fd_vote_instruction_t * instruction = fd_bincode_decode1_spad(
-      vote_instruction, ctx->txn_ctx->spad,
-      ctx->instr->data, ctx->instr->data_sz,
-      &decode_result,
-    &decoded_sz );
-  if( FD_UNLIKELY( decoded_sz>FD_TXN_MTU ) ) {
-    return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
-  }
-  if( FD_UNLIKELY( decode_result != FD_BINCODE_SUCCESS ) ) {
-    return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
-  }
+  uchar __attribute__((aligned(alignof(fd_vote_instruction_t)))) vote_instruction_mem[ FD_VOTE_INSTRUCTION_FOOTPRINT ];
+  fd_bincode_decode_ctx_t decode_ctx = {
+    .data    = ctx->instr->data,
+    .dataend = ctx->instr->data + ctx->instr->data_sz,
+  };
+
+  ulong total_sz = 0UL;
+  int err = fd_vote_instruction_decode_footprint( &decode_ctx, &total_sz );
+  if( FD_UNLIKELY( err ) ) return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
+  FD_TEST( total_sz<=FD_VOTE_INSTRUCTION_FOOTPRINT );
+
+  fd_vote_instruction_t * instruction = fd_vote_instruction_decode( vote_instruction_mem, &decode_ctx );
 
   /* PLEASE PRESERVE SWITCH-CASE ORDERING TO MIRROR LABS IMPL:
    */

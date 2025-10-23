@@ -12,6 +12,44 @@
 #include "../context/fd_exec_instr_ctx.h"
 #include "../fd_bank.h"
 
+  /* Some vote instruction types are dynamically sized:
+     - tower_sync_switch                (contains deque of fd_vote_lockout_t)
+     - tower_sync                       (contains deque of fd_vote_lockout_t)
+     - compact_vote_state_update_switch (vector of fd_lockout_offset_t)
+     - compact_vote_state_update        (vector of fd_lockout_offset_t)
+     - authorize_checked_with_seed      (char vector of current_authority_derived_key_seed)
+     - authorize_with_seed              (char vector of current_authority_derived_key_seed)
+     - update_vote_state_switch         (contains deque of fd_vote_lockout_t)
+     - update_vote_state                (contains deque of fd_vote_lockout_t)
+     - vote_switch                      (deque of slot numbers)
+     - vote                             (deque of slot numbers)
+    All other vote instruction types are statically sized.
+
+    A loose bound on the max amount of encoded fd_vote_lockout_t
+    possible is 1232 bytes/(12 bytes/per lockout) = 102 lockouts.  So
+    the worst case bound for the deque of fd_vote_lockout is
+    32 + (102 * sizeof(fd_vote_lockout_t)) = 1644 bytes.
+
+    The worst case vector of fd_lockout_offset_t is one where each
+    encoded element is 2 bytes.  This means that we can have 1232/2 =
+    616 elements.  They are represented as being 16 bytes each, so the
+    total footprint would be 9856 bytes.
+
+    The deque of slot numbers is a vector of ulong, which is 8 bytes.
+    So the worst case is 1232 bytes/8 bytes = 154 elements.  So, the
+    total footprint is 32 + (154 * 8 bytes) = 1264 bytes.
+
+    The worst case char vector is 1232 bytes as each elemenet is 1 byte
+    up to the txn MTU.
+
+    With this, that means that the compact_vote_state_update_switch
+    can have the largest worst case footprint where the struct is
+    104 bytes (sizeof(fd_compact_vote_state_update_switch_t) + the
+    worst case lockout vector of 616 elements.
+  */
+#define FD_LOCKOUT_OFFSET_FOOTPRINT (9856UL)
+#define FD_VOTE_INSTRUCTION_FOOTPRINT (sizeof(fd_vote_instruction_t) + FD_LOCKOUT_OFFSET_FOOTPRINT)
+
 /* Vote program custom error codes */
 
 #define FD_VOTE_ERR_VOTE_TOO_OLD                    ( 0)
