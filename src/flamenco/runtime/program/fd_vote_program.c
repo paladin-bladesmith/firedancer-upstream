@@ -1716,10 +1716,27 @@ process_vote( fd_vote_state_t *           vote_state,
     earliest_slot_in_history = deq_fd_slot_hash_t_peek_tail_const( slot_hashes )->slot;
   }
 
-  ulong   vote_slots_cnt = deq_ulong_cnt( vote->slots );
-  uchar * vote_slots_mem = fd_spad_alloc( ctx->txn_ctx->spad, deq_ulong_align(), deq_ulong_footprint( vote_slots_cnt ) );
+  /* We know that the size of the vote_slots is bounded by the number of
+     slots that can fit inside of an instruction.  A very loose bound is
+     assuming that the entire transaction is just filled with a vote
+     slot deque (1232 bytes per transaction/8 bytes per slot) == 154
+     slots.  The footprint of a deque is as follows:
+     fd_ulong_align_up( fd_ulong_align_up( 32UL, alignof(DEQUE_T) ) + sizeof(DEQUE_T)*max, alignof(DEQUE_(private_t)) );
+     So, the footprint in our case is:
+     fd_ulong_align_up( fd_ulong_align_up( 32UL, alignof(ulong) ) + sizeof(ulong)*154, alignof(DEQUE_(private_t)) );
+     Which is equal to
+     fd_ulong_align_up( 32UL + 154 * 8UL, 8UL ) = 1264UL;
+     TODO: A much tighter bound can be derived. */
+  #define VOTE_SLOTS_MAX             (FD_TXN_MTU/sizeof(ulong))
+  #define VOTE_SLOTS_DEQUE_FOOTPRINT (1264UL )
+  #define VOTE_SLOTS_DEQUE_ALIGN     (8UL)
+  FD_TEST( deq_ulong_footprint( VOTE_SLOTS_MAX ) == VOTE_SLOTS_DEQUE_FOOTPRINT );
+  FD_TEST( deq_ulong_align()                     == 8UL );
+  FD_TEST( deq_ulong_cnt( vote->slots )          <= VOTE_SLOTS_MAX );
+  uchar * vote_slots_mem[ VOTE_SLOTS_DEQUE_FOOTPRINT ] __attribute__((aligned(VOTE_SLOTS_DEQUE_ALIGN)));
+
   // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L796
-  ulong * vote_slots     = deq_ulong_join( deq_ulong_new( vote_slots_mem, vote_slots_cnt ) );
+  ulong * vote_slots = deq_ulong_join( deq_ulong_new( vote_slots_mem, deq_ulong_cnt( vote->slots ) ) );
   for( deq_ulong_iter_t iter = deq_ulong_iter_init( vote->slots );
        !deq_ulong_iter_done( vote->slots, iter );
        iter = deq_ulong_iter_next( vote->slots, iter ) ) {
@@ -2257,11 +2274,8 @@ fd_vote_program_execute( fd_exec_instr_ctx_t * ctx ) {
       vote_instruction, ctx->txn_ctx->spad,
       ctx->instr->data, ctx->instr->data_sz,
       &decode_result,
-      &decoded_sz );
+    &decoded_sz );
   if( FD_UNLIKELY( decode_result != FD_BINCODE_SUCCESS ) ) {
-    return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
-  }
-  if( FD_UNLIKELY( decoded_sz > FD_TXN_MTU ) ) {
     return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
   }
 
