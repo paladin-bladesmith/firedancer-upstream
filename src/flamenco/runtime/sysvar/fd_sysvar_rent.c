@@ -58,5 +58,5 @@ fd_sysvar_rent_read( fd_funk_t *               funk,
       rent, rent,
       fd_txn_account_get_data( acc ),
       fd_txn_account_get_data_len( acc ),
-      &err );
+      NULL );
 }

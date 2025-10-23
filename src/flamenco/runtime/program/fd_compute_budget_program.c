@@ -140,7 +140,7 @@ fd_executor_compute_budget_program_execute_instructions( fd_exec_txn_ctx_t * ctx
         instruction_mem,
         data,
         instr->data_sz,
-        &ret );
+        NULL );
     if( FD_UNLIKELY( !instruction ) ) {
       FD_TXN_ERR_FOR_LOG_INSTR( ctx, FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA, i );
       return FD_RUNTIME_TXN_ERR_INSTRUCTION_ERROR;

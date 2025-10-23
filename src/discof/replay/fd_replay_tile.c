@@ -4,6 +4,7 @@
 #include "fd_vote_tracker.h"
 #include "generated/fd_replay_tile_seccomp.h"
 
+#include "../genesis/fd_genesi_tile.h"
 #include "../poh/fd_poh.h"
 #include "../poh/fd_poh_tile.h"
 #include "../tower/fd_tower_tile.h"
@@ -16,6 +17,8 @@
 #include "../../discof/reasm/fd_reasm.h"
 #include "../../disco/keyguard/fd_keyload.h"
 #include "../../util/pod/fd_pod.h"
+#include "../../flamenco/accdb/fd_accdb_admin.h"
+#include "../../flamenco/accdb/fd_accdb_user.h"
 #include "../../flamenco/rewards/fd_rewards.h"
 #include "../../flamenco/leaders/fd_multi_epoch_leaders.h"
 #include "../../flamenco/progcache/fd_progcache_admin.h"
@@ -70,13 +73,14 @@
 
 #define IN_KIND_SNAP    (0)
 #define IN_KIND_GENESIS (1)
-#define IN_KIND_TOWER   (2)
-#define IN_KIND_RESOLV  (3)
-#define IN_KIND_POH     (4)
-#define IN_KIND_EXEC    (5)
-#define IN_KIND_SHRED   (6)
-#define IN_KIND_VTXN    (7)
-#define IN_KIND_GUI     (8)
+#define IN_KIND_IPECHO  (2)
+#define IN_KIND_TOWER   (3)
+#define IN_KIND_RESOLV  (4)
+#define IN_KIND_POH     (5)
+#define IN_KIND_EXEC    (6)
+#define IN_KIND_SHRED   (7)
+#define IN_KIND_VTXN    (8)
+#define IN_KIND_GUI     (9)
 
 #define DEBUG_LOGGING 0
 
@@ -134,7 +138,8 @@ struct fd_replay_tile {
   /* tx_metadata_storage enables the log collector if enabled */
   int tx_metadata_storage;
 
-  fd_funk_t funk[1];
+  fd_accdb_admin_t     accdb_admin[1];
+  fd_accdb_user_t      accdb[1];
   fd_progcache_admin_t progcache_admin[1];
 
   fd_txncache_t * txncache;
@@ -159,6 +164,16 @@ struct fd_replay_tile {
   fd_replay_out_link_t exec_out[ 1 ]; /* Sending work down to exec tiles */
 
   fd_vote_tracker_t *  vote_tracker;
+
+  int has_genesis_hash;
+  uchar genesis_hash[ 32UL ];
+
+#define FD_REPLAY_HARD_FORKS_MAX (64UL)
+  ulong hard_forks_cnt;
+  ulong hard_forks[ FD_REPLAY_HARD_FORKS_MAX ];
+
+  ushort expected_shred_version;
+  ushort ipecho_shred_version;
 
   /* A note on publishing ...
 
@@ -593,7 +608,7 @@ buffer_vote_towers( fd_replay_tile_t *        ctx,
     if( FD_UNLIKELY( vote_state->stake == 0 ) ) continue; /* skip unstaked vote accounts */
     fd_pubkey_t const * vote_account_pubkey = &vote_state->vote_account;
     if( FD_UNLIKELY( ctx->vote_tower_out_len >= (FD_REPLAY_TOWER_VOTE_ACC_MAX-1UL) ) ) FD_LOG_ERR(( "vote_tower_out_len too large" ));
-    if( FD_UNLIKELY( fd_replay_out_vote_tower_from_funk( ctx->funk,
+    if( FD_UNLIKELY( fd_replay_out_vote_tower_from_funk( ctx->accdb->funk,
                                                          xid,
                                                          vote_account_pubkey,
                                                          vote_state->stake,
@@ -674,7 +689,7 @@ replay_block_start( fd_replay_tile_t *  ctx,
 
   fd_funk_txn_xid_t xid        = { .ul = { slot, bank_idx } };
   fd_funk_txn_xid_t parent_xid = { .ul = { parent_slot, parent_bank_idx } };
-  fd_funk_txn_prepare     ( ctx->funk,            &parent_xid, &xid );
+  fd_accdb_attach_child( ctx->accdb_admin, &parent_xid, &xid );
   fd_progcache_txn_attach_child( ctx->progcache_admin, &parent_xid, &xid );
 
   /* Update any required runtime state and handle any potential epoch
@@ -707,14 +722,14 @@ replay_block_start( fd_replay_tile_t *  ctx,
   fd_runtime_block_pre_execute_process_new_epoch(
       ctx->banks,
       bank,
-      ctx->funk,
+      ctx->accdb->funk,
       &xid,
       ctx->capture_ctx,
       &ctx->runtime_stack,
       &is_epoch_boundary );
   if( FD_UNLIKELY( is_epoch_boundary ) ) publish_stake_weights( ctx, stem, bank, 1 );
 
-  FD_TEST( !fd_runtime_block_execute_prepare( bank, ctx->funk, &xid, &ctx->runtime_stack, ctx->capture_ctx ) );
+  FD_TEST( !fd_runtime_block_execute_prepare( bank, ctx->accdb->funk, &xid, &ctx->runtime_stack, ctx->capture_ctx ) );
   return bank;
 }
 
@@ -807,7 +822,7 @@ replay_block_finalize( fd_replay_tile_t *  ctx,
   fd_bank_shred_cnt_set( bank, fd_sched_get_shred_cnt( ctx->sched, bank->idx ) );
 
   /* Do hashing and other end-of-block processing. */
-  fd_runtime_block_execute_finalize( bank, ctx->funk, &xid, ctx->capture_ctx, 1 );
+  fd_runtime_block_execute_finalize( bank, ctx->accdb->funk, &xid, ctx->capture_ctx, 1 );
 
   /* Mark the bank as frozen. */
   fd_banks_mark_bank_frozen( ctx->banks, bank );
@@ -860,7 +875,7 @@ replay_block_finalize( fd_replay_tile_t *  ctx,
   /* If enabled, dump the block to a file and reset the dumping
      context state */
   if( FD_UNLIKELY( ctx->capture_ctx && ctx->capture_ctx->dump_block_to_pb ) ) {
-    fd_dump_block_to_protobuf( ctx->block_dump_ctx, ctx->banks, bank, ctx->funk, ctx->capture_ctx );
+    fd_dump_block_to_protobuf( ctx->block_dump_ctx, ctx->banks, bank, ctx->accdb->funk, ctx->capture_ctx );
     fd_block_dump_context_reset( ctx->block_dump_ctx );
   }
 }
@@ -909,7 +924,7 @@ prepare_leader_bank( fd_replay_tile_t *  ctx,
   /* prepare the funk transaction for the leader bank */
   fd_funk_txn_xid_t xid        = { .ul = { slot, ctx->leader_bank->idx } };
   fd_funk_txn_xid_t parent_xid = { .ul = { parent_slot, parent_bank_idx } };
-  fd_funk_txn_prepare     ( ctx->funk,            &parent_xid, &xid );
+  fd_accdb_attach_child( ctx->accdb_admin, &parent_xid, &xid );
   fd_progcache_txn_attach_child( ctx->progcache_admin, &parent_xid, &xid );
 
   fd_bank_execution_fees_set( ctx->leader_bank, 0UL );
@@ -934,14 +949,14 @@ prepare_leader_bank( fd_replay_tile_t *  ctx,
   fd_runtime_block_pre_execute_process_new_epoch(
       ctx->banks,
       ctx->leader_bank,
-      ctx->funk,
+      ctx->accdb->funk,
       &xid,
       ctx->capture_ctx,
       &ctx->runtime_stack,
       &is_epoch_boundary );
   if( FD_UNLIKELY( is_epoch_boundary ) ) publish_stake_weights( ctx, stem, ctx->leader_bank, 1 );
 
-  FD_TEST( !fd_runtime_block_execute_prepare( ctx->leader_bank, ctx->funk, &xid, &ctx->runtime_stack, ctx->capture_ctx ) );
+  FD_TEST( !fd_runtime_block_execute_prepare( ctx->leader_bank, ctx->accdb->funk, &xid, &ctx->runtime_stack, ctx->capture_ctx ) );
 
   /* Now that a bank has been created for the leader slot, increment the
      reference count until we are done with the leader slot. */
@@ -968,13 +983,13 @@ fini_leader_bank( fd_replay_tile_t *  ctx,
   ulong curr_slot = fd_bank_slot_get( ctx->leader_bank );
 
   /* Do hashing and other end-of-block processing */
-  fd_funk_txn_map_t * txn_map = fd_funk_txn_map( ctx->funk );
+  fd_funk_txn_map_t * txn_map = fd_funk_txn_map( ctx->accdb->funk );
   if( FD_UNLIKELY( !txn_map->map ) ) {
     FD_LOG_ERR(( "Could not find valid funk transaction map" ));
   }
   fd_funk_txn_xid_t xid = { .ul = { curr_slot, ctx->leader_bank->idx } };
 
-  fd_runtime_block_execute_finalize( ctx->leader_bank, ctx->funk, &xid, ctx->capture_ctx, 0 );
+  fd_runtime_block_execute_finalize( ctx->leader_bank, ctx->accdb->funk, &xid, ctx->capture_ctx, 0 );
 
   fd_hash_t const * bank_hash  = fd_bank_bank_hash_query( ctx->leader_bank );
   FD_TEST( bank_hash );
@@ -1074,16 +1089,17 @@ init_funk( fd_replay_tile_t * ctx,
            ulong              bank_slot ) {
   /* Ensure that the loaded bank root corresponds to the account
      database's root. */
-  if( FD_UNLIKELY( !ctx->funk->shmem ) ) {
+  fd_funk_t * funk = ctx->accdb_admin->funk;
+  if( FD_UNLIKELY( !funk->shmem ) ) {
     FD_LOG_CRIT(( "failed to initialize account database: replay tile is not joined to database shared memory objects" ));
   }
-  fd_funk_txn_xid_t const * accdb_pub = fd_funk_last_publish( ctx->funk );
+  fd_funk_txn_xid_t const * accdb_pub = fd_funk_last_publish( funk );
   if( FD_UNLIKELY( accdb_pub->ul[0]!=bank_slot ) ) {
     FD_LOG_CRIT(( "failed to initialize account database: accdb is at slot %lu, but chain state is at slot %lu\n"
                   "This is a bug in startup components.",
                   accdb_pub->ul[0], bank_slot ));
   }
-  if( FD_UNLIKELY( fd_funk_last_publish_is_frozen( ctx->funk ) ) ) {
+  if( FD_UNLIKELY( fd_funk_last_publish_is_frozen( funk ) ) ) {
     FD_LOG_CRIT(( "failed to initialize account database: accdb fork graph is not clean.\n"
                   "The account database should only contain state for the root slot at this point,\n"
                   "but there are incomplete database transactions leftover.\n"
@@ -1097,8 +1113,8 @@ init_funk( fd_replay_tile_t * ctx,
     FD_LOG_CRIT(( "failed to initialize account database: replay tile is not joined to program cache" ));
   }
   fd_progcache_clear( ctx->progcache_admin );
-  fd_progcache_txn_attach_child( ctx->progcache_admin, fd_funk_root( ctx->progcache_admin->funk ), fd_funk_last_publish( ctx->funk ) );
-  fd_progcache_txn_advance_root( ctx->progcache_admin, fd_funk_last_publish( ctx->funk ) );
+  fd_progcache_txn_attach_child( ctx->progcache_admin, fd_funk_root( ctx->progcache_admin->funk ), fd_funk_last_publish( ctx->accdb->funk ) );
+  fd_progcache_txn_advance_root( ctx->progcache_admin,                                             fd_funk_last_publish( ctx->accdb->funk ) );
 }
 
 static void
@@ -1118,12 +1134,12 @@ init_after_snapshot( fd_replay_tile_t * ctx ) {
 
   fd_stake_delegations_t * root_delegations = fd_banks_stake_delegations_root_query( ctx->banks );
 
-  fd_stake_delegations_refresh( root_delegations, ctx->funk, &xid );
+  fd_stake_delegations_refresh( root_delegations, ctx->accdb->funk, &xid );
 
   /* After both snapshots have been loaded in, we can determine if we should
      start distributing rewards. */
 
-  fd_rewards_recalculate_partitioned_rewards( ctx->banks, bank, ctx->funk, &xid, &ctx->runtime_stack, ctx->capture_ctx );
+  fd_rewards_recalculate_partitioned_rewards( ctx->banks, bank, ctx->accdb->funk, &xid, &ctx->runtime_stack, ctx->capture_ctx );
 
   ulong snapshot_slot = fd_bank_slot_get( bank );
   if( FD_UNLIKELY( !snapshot_slot ) ) {
@@ -1139,8 +1155,8 @@ init_after_snapshot( fd_replay_tile_t * ctx ) {
       fd_sha256_hash( poh->hash, 32UL, poh->hash );
     }
 
-    FD_TEST( !fd_runtime_block_execute_prepare( bank, ctx->funk, &xid, &ctx->runtime_stack, ctx->capture_ctx ) );
-    fd_runtime_block_execute_finalize( bank, ctx->funk, &xid, ctx->capture_ctx, 1 );
+    FD_TEST( !fd_runtime_block_execute_prepare( bank, ctx->accdb->funk, &xid, &ctx->runtime_stack, ctx->capture_ctx ) );
+    fd_runtime_block_execute_finalize( bank, ctx->accdb->funk, &xid, ctx->capture_ctx, 1 );
 
     snapshot_slot = 0UL;
   }
@@ -1333,7 +1349,7 @@ boot_genesis( fd_replay_tile_t *  ctx,
   FD_TEST( bank );
   fd_funk_txn_xid_t xid = { .ul = { 0UL, FD_REPLAY_BOOT_BANK_IDX } };
 
-  fd_runtime_read_genesis( ctx->banks, bank, ctx->funk, &xid, NULL, fd_type_pun_const( genesis_hash ), fd_type_pun_const( lthash ), genesis, &ctx->runtime_stack );
+  fd_runtime_read_genesis( ctx->banks, bank, ctx->accdb->funk, &xid, NULL, fd_type_pun_const( genesis_hash ), fd_type_pun_const( lthash ), genesis, &ctx->runtime_stack );
 
   static const fd_txncache_fork_id_t txncache_root = { .val = USHORT_MAX };
   bank->txncache_fork_id = fd_txncache_attach_child( ctx->txncache, txncache_root );
@@ -1458,7 +1474,7 @@ on_snapshot_message( fd_replay_tile_t *  ctx,
 
     fd_funk_txn_xid_t xid = { .ul = { snapshot_slot, FD_REPLAY_BOOT_BANK_IDX } };
 
-    fd_features_restore( bank, ctx->funk, &xid );
+    fd_features_restore( bank, ctx->accdb->funk, &xid );
 
     fd_runtime_update_leaders( bank, &ctx->runtime_stack );
 
@@ -1494,6 +1510,10 @@ on_snapshot_message( fd_replay_tile_t *  ctx,
                          ctx->banks,
                          fd_banks_bank_query( ctx->banks, FD_REPLAY_BOOT_BANK_IDX ),
                          ctx->runtime_stack.stakes.vote_credits );
+
+      fd_snapshot_manifest_t const * manifest = fd_chunk_to_laddr( ctx->in[ in_idx ].mem, chunk );
+      ctx->hard_forks_cnt = manifest->hard_forks_len;
+      for( ulong i=0UL; i<manifest->hard_forks_len; i++ ) ctx->hard_forks[ i ] = manifest->hard_forks[ i ];
       break;
     }
     default: {
@@ -1710,8 +1730,8 @@ process_fec_set( fd_replay_tile_t * ctx,
   sched_fec->slot                   = reasm_fec->slot;
   sched_fec->parent_slot            = reasm_fec->slot - reasm_fec->parent_off;
   sched_fec->is_first_in_block      = reasm_fec->fec_set_idx==0U;
-  fd_funk_txn_xid_copy( sched_fec->alut_ctx->xid, fd_funk_last_publish( ctx->funk ) );
-  sched_fec->alut_ctx->funk         = ctx->funk;
+  fd_funk_txn_xid_copy( sched_fec->alut_ctx->xid, fd_funk_last_publish( ctx->accdb->funk ) );
+  sched_fec->alut_ctx->accdb[0]     = ctx->accdb[0];
   sched_fec->alut_ctx->els          = ctx->published_root_slot;
 
   if( FD_UNLIKELY( !fd_sched_fec_ingest( ctx->sched, sched_fec ) ) ) {
@@ -1729,7 +1749,7 @@ funk_publish( fd_replay_tile_t * ctx,
   /* This is the standard case.  Publish all transactions up to and
      including the watermark.  This will publish any in-prep ancestors
      of root_txn as well. */
-  if( FD_UNLIKELY( !fd_funk_txn_publish( ctx->funk, &xid ) ) ) FD_LOG_CRIT(( "failed to root slot %lu: fd_funk_txn_publish(accdb) failed",     slot ));
+  fd_accdb_advance_root( ctx->accdb_admin, &xid );
   fd_progcache_txn_advance_root( ctx->progcache_admin, &xid );
 }
 
@@ -2118,6 +2138,62 @@ process_vote_txn_sent( fd_replay_tile_t *  ctx,
   }
 }
 
+static inline void
+maybe_verify_shred_version( fd_replay_tile_t * ctx ) {
+  if( FD_LIKELY( ctx->expected_shred_version && ctx->ipecho_shred_version ) ) {
+    if( FD_UNLIKELY( ctx->expected_shred_version!=ctx->ipecho_shred_version ) ) {
+      FD_LOG_ERR(( "shred version mismatch: expected %u but got %u from ipecho", ctx->expected_shred_version, ctx->ipecho_shred_version ) );
+    }
+  }
+
+  if( FD_LIKELY( ctx->has_genesis_hash && ctx->hard_forks_cnt!=ULONG_MAX && (ctx->expected_shred_version || ctx->ipecho_shred_version) ) ) {
+    ushort expected_shred_version = ctx->expected_shred_version ? ctx->expected_shred_version : ctx->ipecho_shred_version;
+
+    union {
+      uchar  c[ 32 ];
+      ushort s[ 16 ];
+    } running_hash;
+    fd_memcpy( running_hash.c, ctx->genesis_hash, sizeof(fd_hash_t) );
+
+    ulong processed = 0UL;
+    ulong min_value = 0UL;
+    while( processed<ctx->hard_forks_cnt ) {
+      ulong min_index = ULONG_MAX;
+      for( ulong i=0UL; i<ctx->hard_forks_cnt; i++ ) {
+        if( ctx->hard_forks[ i ]>=min_value && (min_index==ULONG_MAX || ctx->hard_forks[ i ]<ctx->hard_forks[ min_index ] ) ) {
+          min_index = i;
+        }
+      }
+
+      FD_TEST( min_index!=ULONG_MAX );
+      min_value = ctx->hard_forks[ min_index ];
+      ulong min_count = 0UL;
+      for( ulong i=0UL; i<ctx->hard_forks_cnt; i++ ) {
+        if( ctx->hard_forks[ i ]==min_value ) min_count++;
+      }
+
+      uchar data[ 48UL ];
+      fd_memcpy( data, running_hash.c, sizeof(fd_hash_t) );
+      fd_memcpy( data+32UL, &min_value, sizeof(ulong) );
+      fd_memcpy( data+40UL, &min_count, sizeof(ulong) );
+
+      FD_TEST( fd_sha256_hash( data, 48UL, running_hash.c ) );
+      processed += min_count;
+      min_value += 1UL;
+    }
+
+    ushort xor = 0;
+    for( ulong i=0UL; i<16UL; i++ ) xor ^= running_hash.s[ i ];
+
+    xor = fd_ushort_bswap( xor );
+    xor = fd_ushort_if( xor<USHORT_MAX, (ushort)(xor + 1), USHORT_MAX );
+
+    if( FD_UNLIKELY( expected_shred_version!=xor ) ) {
+      FD_LOG_ERR(( "shred version mismatch: expected %u but got %u from genesis hash %s and hard forks", expected_shred_version, xor, FD_BASE58_ENC_32_ALLOCA( &ctx->genesis_hash ) ));
+    }
+  }
+}
+
 static inline int
 returnable_frag( fd_replay_tile_t *  ctx,
                  ulong               in_idx,
@@ -2138,11 +2214,27 @@ returnable_frag( fd_replay_tile_t *  ctx,
     FD_LOG_ERR(( "chunk %lu %lu from in %d corrupt, not in range [%lu,%lu]", chunk, sz, ctx->in_kind[ in_idx ], ctx->in[ in_idx ].chunk0, ctx->in[ in_idx ].wmark ));
 
   switch( ctx->in_kind[in_idx] ) {
-    case IN_KIND_GENESIS:
-      boot_genesis( ctx, stem, in_idx, chunk );
+    case IN_KIND_GENESIS: {
+      uchar const * src = fd_chunk_to_laddr( ctx->in[ in_idx ].mem, chunk );
+      ctx->has_genesis_hash = 1;
+      if( FD_LIKELY( sig==GENESI_SIG_BOOTSTRAP_COMPLETED ) ) {
+        boot_genesis( ctx, stem, in_idx, chunk );
+        fd_memcpy( ctx->genesis_hash, src+sizeof(fd_lthash_value_t), sizeof(fd_hash_t) );
+      } else {
+        fd_memcpy( ctx->genesis_hash, src, sizeof(fd_hash_t) );
+      }
+      maybe_verify_shred_version( ctx );
       break;
+    }
+    case IN_KIND_IPECHO: {
+      FD_TEST( ctx->ipecho_shred_version && ctx->ipecho_shred_version<=USHORT_MAX );
+      ctx->ipecho_shred_version = (ushort)sig;
+      maybe_verify_shred_version( ctx );
+      break;
+    }
     case IN_KIND_SNAP:
       on_snapshot_message( ctx, stem, in_idx, chunk, sig );
+      maybe_verify_shred_version( ctx );
       break;
     case IN_KIND_EXEC: {
       process_exec_task_done( ctx, fd_chunk_to_laddr( ctx->in[ in_idx ].mem, chunk ), sig );
@@ -2268,6 +2360,11 @@ unprivileged_init( fd_topo_t *      topo,
   ctx->consensus_root      = (fd_hash_t){ .ul[0] = FD_RUNTIME_INITIAL_BLOCK_ID };
   ctx->published_root_slot = ULONG_MAX;
 
+  ctx->expected_shred_version = tile->replay.expected_shred_version;
+  ctx->ipecho_shred_version = 0;
+  ctx->has_genesis_hash = 0;
+  ctx->hard_forks_cnt = ULONG_MAX;
+
   /* Set some initial values for the bank:  hardcoded features and the
      cluster version. */
   fd_cluster_version_t * cluster_version = fd_bank_cluster_version_modify( bank );
@@ -2283,10 +2380,9 @@ unprivileged_init( fd_topo_t *      topo,
   for( ulong i=0UL; i<tile->replay.enable_features_cnt; i++ ) one_off_features[ i ] = tile->replay.enable_features[i];
   fd_features_enable_one_offs( features, one_off_features, (uint)tile->replay.enable_features_cnt, 0UL );
 
-  FD_TEST( fd_funk_join( ctx->funk, fd_topo_obj_laddr( topo, tile->replay.funk_obj_id ) ) );
-  FD_TEST( fd_progcache_admin_join(
-      ctx->progcache_admin,
-      fd_topo_obj_laddr( topo, tile->replay.progcache_obj_id ) ) );
+  FD_TEST( fd_accdb_admin_join    ( ctx->accdb_admin,     fd_topo_obj_laddr( topo, tile->replay.funk_obj_id      ) ) );
+  FD_TEST( fd_accdb_user_join     ( ctx->accdb,           fd_topo_obj_laddr( topo, tile->replay.funk_obj_id      ) ) );
+  FD_TEST( fd_progcache_admin_join( ctx->progcache_admin, fd_topo_obj_laddr( topo, tile->replay.progcache_obj_id ) ) );
 
   void * _txncache_shmem = fd_topo_obj_laddr( topo, tile->replay.txncache_obj_id );
   fd_txncache_shmem_t * txncache_shmem = fd_txncache_shmem_join( _txncache_shmem );
@@ -2384,6 +2480,7 @@ unprivileged_init( fd_topo_t *      topo,
     }
 
     if(      !strcmp( link->name, "genesi_out"   ) ) ctx->in_kind[ i ] = IN_KIND_GENESIS;
+    else if( !strcmp( link->name, "ipecho_out"   ) ) ctx->in_kind[ i ] = IN_KIND_IPECHO;
     else if( !strcmp( link->name, "snapin_manif" ) ) ctx->in_kind[ i ] = IN_KIND_SNAP;
     else if( !strcmp( link->name, "exec_replay"  ) ) ctx->in_kind[ i ] = IN_KIND_EXEC;
     else if( !strcmp( link->name, "tower_out"    ) ) ctx->in_kind[ i ] = IN_KIND_TOWER;
