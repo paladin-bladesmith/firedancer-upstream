@@ -29,6 +29,21 @@
    **implicitly** released when 'handle' goes out of scope.  Firedancer
    releases the handle **explicitly**. */
 
+/* The worst case stake instruction footprint can happen with one of the
+   dynamically sized instruction types.
+
+   Both these types have a dynamic size based on the size of the seed.
+   authorize_with_seed
+   authorize_checked_with_seed
+
+   A loose, but reaosonable bound is that the seed takes up the entire
+   FD_TXN_MTU to express.
+
+   So, the worst case footprint is the sum of the size of the
+   instruction and the transaction MTU. */
+
+#define FD_STAKE_INSTR_FOOTPRINT (FD_TXN_MTU + sizeof(fd_stake_instruction_t))
+
 /**********************************************************************/
 /* Errors                                                             */
 /**********************************************************************/
@@ -2536,24 +2551,18 @@ fd_stake_program_execute( fd_exec_instr_ctx_t * ctx ) {
   if( FD_UNLIKELY( ctx->instr->data==NULL ) ) {
     return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
   }
-
-  // https://github.com/anza-xyz/agave/blob/c8685ce0e1bb9b26014f1024de2cd2b8c308cbde/programs/stake/src/stake_instruction.rs#L79
-  fd_spad_t * spad = ctx->txn_ctx->spad;
-  int decode_result;
-  ulong decoded_sz;
-  fd_stake_instruction_t * instruction = fd_bincode_decode1_spad(
-      stake_instruction, spad,
-      ctx->instr->data,
-      ctx->instr->data_sz,
-      &decode_result,
-      &decoded_sz );
-  if( FD_UNLIKELY( decode_result!=FD_BINCODE_SUCCESS ) ) {
+  if( FD_UNLIKELY( ctx->instr->data_sz>FD_STAKE_INSTR_FOOTPRINT ) ) {
     return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
   }
 
-  /* Fail if the number of bytes consumed by deserialize exceeds 1232
-     (hardcoded constant by Agave limited_deserialize) */
-  if( FD_UNLIKELY( decoded_sz > FD_TXN_MTU ) ) {
+  // https://github.com/anza-xyz/agave/blob/c8685ce0e1bb9b26014f1024de2cd2b8c308cbde/programs/stake/src/stake_instruction.rs#L79
+  uchar instr_mem[ FD_STAKE_INSTR_FOOTPRINT ] __attribute__((aligned(alignof(fd_stake_instruction_t))));
+  fd_stake_instruction_t * instruction = fd_bincode_decode_static(
+      stake_instruction, instr_mem,
+      ctx->instr->data,
+      ctx->instr->data_sz,
+      NULL );
+  if( FD_UNLIKELY( !instruction ) ) {
     return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
   }
 

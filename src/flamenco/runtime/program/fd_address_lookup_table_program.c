@@ -10,6 +10,16 @@
 
 #include <string.h>
 
+/* The worst case address lookup table footprint is for the extend
+   instruction which is dynamically sized based on the number of new
+   entries.  Assuming that the instruction takes up the full transaction
+   MTU (1232 bytes), we can have 1232/32 entries = 38 entries.  This is
+   not the tightest bound possible, but it is reasonable.
+   The total footprint is then sizeof(fd_addrlut_instruction_t) + 38
+   entries * sizeof(fd_pubkey_t) = 1240 bytes. */
+
+#define FD_ADDRLUT_INSTR_FOOTPRINT (1240UL)
+
 struct fd_addrlut {
   fd_address_lookup_table_state_t state;
 
@@ -1064,34 +1074,36 @@ fd_address_lookup_table_program_execute( fd_exec_instr_ctx_t * ctx ) {
   if( FD_UNLIKELY( instr_data==NULL ) ) {
     return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
   }
+  if( FD_UNLIKELY( instr_data_sz>FD_TXN_MTU ) ) {
+    return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
+  }
 
-  FD_SPAD_FRAME_BEGIN( ctx->txn_ctx->spad ) {
-    /* https://github.com/solana-labs/solana/blob/v1.17.4/programs/address-lookup-table/src/processor.rs#L28 */
-    ulong decoded_sz;
-    fd_addrlut_instruction_t * instr = fd_bincode_decode1_spad(
-        addrlut_instruction, ctx->txn_ctx->spad,
-        instr_data, instr_data_sz,
-        NULL,
-        &decoded_sz );
-    if( FD_UNLIKELY( !instr || decoded_sz > FD_TXN_MTU ) ) {
-      return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
-    }
+  /* https://github.com/solana-labs/solana/blob/v1.17.4/programs/address-lookup-table/src/processor.rs#L28 */
+  uchar instr_mem[ FD_ADDRLUT_INSTR_FOOTPRINT ] __attribute__((aligned(alignof(fd_addrlut_instruction_t))));
+  fd_addrlut_instruction_t * instr = fd_bincode_decode_static(
+      addrlut_instruction,
+      instr_mem,
+      instr_data,
+      instr_data_sz,
+      NULL );
+  if( FD_UNLIKELY( !instr ) ) {
+    return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
+  }
 
-    switch( instr->discriminant ) {
-    case fd_addrlut_instruction_enum_create_lut:
-      return create_lookup_table( ctx, &instr->inner.create_lut );
-    case fd_addrlut_instruction_enum_freeze_lut:
-      return freeze_lookup_table( ctx );
-    case fd_addrlut_instruction_enum_extend_lut:
-      return extend_lookup_table( ctx, &instr->inner.extend_lut );
-    case fd_addrlut_instruction_enum_deactivate_lut:
-      return deactivate_lookup_table( ctx );
-    case fd_addrlut_instruction_enum_close_lut:
-      return close_lookup_table( ctx );
-    default:
-      break;
-    }
-  } FD_SPAD_FRAME_END;
+  switch( instr->discriminant ) {
+  case fd_addrlut_instruction_enum_create_lut:
+    return create_lookup_table( ctx, &instr->inner.create_lut );
+  case fd_addrlut_instruction_enum_freeze_lut:
+    return freeze_lookup_table( ctx );
+  case fd_addrlut_instruction_enum_extend_lut:
+    return extend_lookup_table( ctx, &instr->inner.extend_lut );
+  case fd_addrlut_instruction_enum_deactivate_lut:
+    return deactivate_lookup_table( ctx );
+  case fd_addrlut_instruction_enum_close_lut:
+    return close_lookup_table( ctx );
+  default:
+    break;
+  }
 
   return FD_EXECUTOR_INSTR_SUCCESS;
 }
