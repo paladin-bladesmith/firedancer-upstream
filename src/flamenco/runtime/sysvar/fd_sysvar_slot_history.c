@@ -43,7 +43,7 @@ fd_sysvar_slot_history_set( fd_slot_history_global_t * history,
 
 void
 fd_sysvar_slot_history_write_history( fd_bank_t *                bank,
-                                      fd_funk_t *                funk,
+                                      fd_accdb_user_t *          accdb,
                                       fd_funk_txn_xid_t const *  xid,
                                       fd_capture_ctx_t *         capture_ctx,
                                       fd_slot_history_global_t * history ) {
@@ -54,14 +54,14 @@ fd_sysvar_slot_history_write_history( fd_bank_t *                bank,
   };
   int err = fd_slot_history_encode_global( history, &ctx );
   if( FD_UNLIKELY( err!=FD_BINCODE_SUCCESS ) ) FD_LOG_ERR(( "fd_slot_history_encode_global failed" ));
-  fd_sysvar_account_update( bank, funk, xid, capture_ctx, &fd_sysvar_slot_history_id, slot_history_mem, FD_SLOT_HISTORY_MIN_ACCOUNT_SIZE );
+  fd_sysvar_account_update( bank, accdb, xid, capture_ctx, &fd_sysvar_slot_history_id, slot_history_mem, FD_SLOT_HISTORY_MIN_ACCOUNT_SIZE );
 }
 
 /* https://github.com/solana-labs/solana/blob/8f2c8b8388a495d2728909e30460aa40dcc5d733/sdk/program/src/slot_history.rs#L16 */
 
 void
 fd_sysvar_slot_history_init( fd_bank_t *               bank,
-                             fd_funk_t *               funk,
+                             fd_accdb_user_t *         accdb,
                              fd_funk_txn_xid_t const * xid,
                              fd_capture_ctx_t *        capture_ctx ) {
   /* Create a new slot history instance */
@@ -79,20 +79,20 @@ fd_sysvar_slot_history_init( fd_bank_t *               bank,
 
   /* TODO: handle slot != 0 init case */
   fd_sysvar_slot_history_set( history, fd_bank_slot_get( bank ) );
-  fd_sysvar_slot_history_write_history( bank, funk, xid, capture_ctx, history );
+  fd_sysvar_slot_history_write_history( bank, accdb, xid, capture_ctx, history );
 }
 
 /* https://github.com/solana-labs/solana/blob/8f2c8b8388a495d2728909e30460aa40dcc5d733/runtime/src/bank.rs#L2345 */
 int
 fd_sysvar_slot_history_update( fd_bank_t *               bank,
-                               fd_funk_t *               funk,
+                               fd_accdb_user_t *         accdb,
                                fd_funk_txn_xid_t const * xid,
                                fd_capture_ctx_t *        capture_ctx ) {
   /* Set current_slot, and update next_slot */
   fd_pubkey_t const * key = &fd_sysvar_slot_history_id;
 
   fd_txn_account_t rec[1];
-  int err = fd_txn_account_init_from_funk_readonly( rec, key, funk, xid );
+  int err = fd_txn_account_init_from_funk_readonly( rec, key, accdb->funk, xid );
   if( FD_UNLIKELY( err ) ) FD_LOG_CRIT(( "fd_txn_account_init_from_funk_readonly(slot_history) failed: %d", err ));
 
   fd_bincode_decode_ctx_t ctx = {
@@ -107,7 +107,7 @@ fd_sysvar_slot_history_update( fd_bank_t *               bank,
   fd_sysvar_slot_history_set( history, fd_bank_slot_get( bank ) );
   history->next_slot = fd_bank_slot_get( bank ) + 1;
 
-  fd_sysvar_slot_history_write_history( bank, funk, xid, capture_ctx, history );
+  fd_sysvar_slot_history_write_history( bank, accdb, xid, capture_ctx, history );
 
   return 0;
 }

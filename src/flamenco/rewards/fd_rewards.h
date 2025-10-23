@@ -30,7 +30,7 @@ FD_PROTOTYPES_BEGIN
 
 void
 fd_begin_partitioned_rewards( fd_bank_t *                    bank,
-                              fd_funk_t *                    funk,
+                              fd_accdb_user_t *              accdb,
                               fd_funk_txn_xid_t const *      xid,
                               fd_runtime_stack_t *           runtime_stack,
                               fd_capture_ctx_t *             capture_ctx,
@@ -66,7 +66,7 @@ fd_rewards_recalculate_partitioned_rewards( fd_banks_t *              banks,
 
 void
 fd_distribute_partitioned_epoch_rewards( fd_bank_t *               bank,
-                                         fd_funk_t *               funk,
+                                         fd_accdb_user_t *         accdb,
                                          fd_funk_txn_xid_t const * xid,
                                          fd_capture_ctx_t *        capture_ctx );
 
