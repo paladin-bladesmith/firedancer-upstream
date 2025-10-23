@@ -45,7 +45,6 @@ typedef struct {
   fd_pack_rebate_sum_t rebater[ 1 ];
 
   fd_banks_t * banks;
-  fd_spad_t *  exec_spad;
 
   fd_funk_t      funk[1];
   fd_progcache_t progcache[1];
@@ -168,6 +167,7 @@ handle_microblock( fd_bank_ctx_t *     ctx,
 
     txn->flags &= ~FD_TXN_P_FLAGS_SANITIZE_SUCCESS;
 
+<<<<<<< Updated upstream
     uint requested_exec_plus_acct_data_cus = txn->pack_cu.requested_exec_plus_acct_data_cus;
     uint non_execution_cus                 = txn->pack_cu.non_execution_cus;
 
@@ -178,6 +178,8 @@ handle_microblock( fd_bank_ctx_t *     ctx,
 
     FD_SPAD_FRAME_BEGIN( ctx->exec_spad ) {
 
+=======
+>>>>>>> Stashed changes
     int err = fd_runtime_prepare_and_execute_txn( ctx->banks, ctx->_bank_idx, txn_ctx, txn, NULL, &ctx->exec_stack );
     if( FD_UNLIKELY( !(txn_ctx->flags & FD_TXN_P_FLAGS_SANITIZE_SUCCESS ) ) ) {
       ctx->metrics.txn_result[ fd_bank_err_from_runtime_err( err ) ]++;
@@ -252,8 +254,6 @@ handle_microblock( fd_bank_ctx_t *     ctx,
        would be no way to undo the partially applied changes to the bank
        in finalize anyway. */
     fd_runtime_finalize_txn( ctx->txn_ctx->funk, ctx->txn_ctx->progcache, txn_ctx->status_cache, txn_ctx->xid, txn_ctx, bank, NULL );
-
-    } FD_SPAD_FRAME_END;
 
     if( FD_UNLIKELY( !txn_ctx->flags ) ) {
       fd_cost_tracker_t * cost_tracker = fd_bank_cost_tracker_locking_modify( bank );
@@ -522,7 +522,6 @@ unprivileged_init( fd_topo_t *      topo,
   fd_bank_ctx_t * ctx = FD_SCRATCH_ALLOC_APPEND( l, alignof( fd_bank_ctx_t ),   sizeof( fd_bank_ctx_t ) );
   void * blake3       = FD_SCRATCH_ALLOC_APPEND( l, FD_BLAKE3_ALIGN,            FD_BLAKE3_FOOTPRINT );
   void * bmtree       = FD_SCRATCH_ALLOC_APPEND( l, FD_BMTREE_COMMIT_ALIGN,     FD_BMTREE_COMMIT_FOOTPRINT(0) );
-  void * exec_spad    = FD_SCRATCH_ALLOC_APPEND( l, FD_SPAD_ALIGN,              FD_SPAD_FOOTPRINT( FD_RUNTIME_TRANSACTION_EXECUTION_FOOTPRINT_DEFAULT ) );
   void * _txncache    = FD_SCRATCH_ALLOC_APPEND( l, fd_txncache_align(),        fd_txncache_footprint( tile->bank.max_live_slots ) );
   void * pc_scratch   = FD_SCRATCH_ALLOC_APPEND( l, FD_PROGCACHE_SCRATCH_ALIGN, FD_PROGCACHE_SCRATCH_FOOTPRINT );
 
@@ -534,7 +533,6 @@ unprivileged_init( fd_topo_t *      topo,
   ctx->kind_id   = tile->kind_id;
   ctx->blake3    = NONNULL( fd_blake3_join( fd_blake3_new( blake3 ) ) );
   ctx->bmtree    = NONNULL( bmtree );
-  ctx->exec_spad = NONNULL( fd_spad_join( fd_spad_new( exec_spad, FD_RUNTIME_TRANSACTION_EXECUTION_FOOTPRINT_DEFAULT ) ) );
 
   NONNULL( fd_pack_rebate_sum_join( fd_pack_rebate_sum_new( ctx->rebater ) ) );
   ctx->rebates_for_slot  = 0UL;
@@ -549,10 +547,7 @@ unprivileged_init( fd_topo_t *      topo,
   fd_progcache_t * progcache = fd_progcache_join( ctx->progcache, shprogcache, pc_scratch, FD_PROGCACHE_SCRATCH_FOOTPRINT );
   FD_TEST( progcache );
 
-  NONNULL( fd_exec_txn_ctx_join( fd_exec_txn_ctx_new( ctx->txn_ctx ), ctx->exec_spad, fd_wksp_containing( exec_spad ) ) );
   ctx->txn_ctx->bank_hash_cmp = NULL; /* TODO - do we need this? */
-  ctx->txn_ctx->spad          = ctx->exec_spad;
-  ctx->txn_ctx->spad_wksp     = fd_wksp_containing( exec_spad );
   *(ctx->txn_ctx->funk)       = *funk;
   *(ctx->txn_ctx->_progcache) = *progcache;
   ctx->txn_ctx->progcache     = ctx->txn_ctx->_progcache;

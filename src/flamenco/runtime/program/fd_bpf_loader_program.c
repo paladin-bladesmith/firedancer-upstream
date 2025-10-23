@@ -2613,7 +2613,7 @@ fd_directly_invoke_loader_v3_deploy( fd_bank_t *               bank,
   return 0;
 
   /* Set up a dummy instr and txn context */
-  fd_exec_txn_ctx_t * txn_ctx = fd_exec_txn_ctx_join( fd_exec_txn_ctx_new( NULL ), NULL, NULL );
+  fd_exec_txn_ctx_t * txn_ctx = fd_exec_txn_ctx_join( fd_exec_txn_ctx_new( NULL ) );
 
   fd_exec_txn_ctx_setup( bank,
                          accdb_shfunk,

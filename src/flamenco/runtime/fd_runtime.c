@@ -752,7 +752,7 @@ fd_runtime_pre_execute_check( fd_exec_txn_ctx_t * txn_ctx ) {
                        txn_ctx->slot >= txn_ctx->capture_ctx->dump_proto_start_slot &&
                        txn_ctx->capture_ctx->dump_txn_to_pb );
   if( FD_UNLIKELY( dump_txn ) ) {
-    fd_dump_txn_to_protobuf( txn_ctx, txn_ctx->spad );
+    fd_dump_txn_to_protobuf( txn_ctx );
   }
 
   /* Verify the transaction. For now, this step only involves processing

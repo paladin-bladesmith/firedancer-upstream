@@ -64,9 +64,6 @@ struct fd_exec_txn_ctx {
   ulong                                bank_idx;
   fd_txn_p_t                           txn;
 
-  fd_spad_t *                          spad;                                        /* Sized out to handle the worst case footprint of single transaction execution. */
-  fd_wksp_t *                          spad_wksp;                                   /* Workspace for the spad. */
-
   fd_compute_budget_details_t          compute_budget_details;                      /* Compute budget details */
 
   /* Fields below here are not guaranteed to be local joins in txn execution. */
@@ -160,6 +157,10 @@ struct fd_exec_txn_ctx {
   struct {
     int enable_vm_tracing;
   } fuzz_config;
+
+  /* TODO: This should probably not exist and is a hack.  This is just
+     done to not break the protobuf dumping logic. */
+  uchar dumping_mem[ FD_SPAD_FOOTPRINT( 1UL<<20UL ) ];
 };
 
 #define FD_EXEC_TXN_CTX_ALIGN     (alignof(fd_exec_txn_ctx_t))
@@ -202,7 +203,7 @@ void *
 fd_exec_txn_ctx_new( void * mem );
 
 fd_exec_txn_ctx_t *
-fd_exec_txn_ctx_join( void * mem, fd_spad_t * spad, fd_wksp_t * spad_wksp );
+fd_exec_txn_ctx_join( void * mem );
 
 void *
 fd_exec_txn_ctx_leave( fd_exec_txn_ctx_t * ctx );
