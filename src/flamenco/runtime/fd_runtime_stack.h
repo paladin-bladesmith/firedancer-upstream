@@ -5,6 +5,7 @@
 #include "../stakes/fd_vote_states.h"
 #include "sysvar/fd_sysvar_clock.h"
 #include "program/fd_builtin_programs.h"
+#include "program/fd_bpf_loader_program.h"
 #include "fd_runtime_const.h"
 
 /* fd_runtime_stack_t serves as stack memory to store temporary data
@@ -49,6 +50,11 @@ union fd_runtime_stack {
 typedef union fd_runtime_stack fd_runtime_stack_t;
 
 struct fd_exec_stack {
+
+  struct {
+    uchar serialization_mem[ FD_MAX_INSTRUCTION_STACK_DEPTH ][ BPF_LOADER_SERIALIZATION_FOOTPRINT ] __attribute__((aligned(FD_RUNTIME_EBPF_HOST_ALIGN)));
+  } bpf_loader_serialization;
+
   struct {
     uchar rollback_fee_payer_mem[ FD_ACC_TOT_SZ_MAX ] __attribute__((aligned(FD_ACCOUNT_REC_ALIGN)));
     uchar accounts_mem[ FD_RUNTIME_WRITABLE_ACCOUNTS_MAX ][ FD_ACC_TOT_SZ_MAX ]__attribute__((aligned(FD_ACCOUNT_REC_ALIGN)));
