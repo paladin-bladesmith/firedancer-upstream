@@ -102,9 +102,7 @@ increase_confirmation_count( fd_vote_lockout_t * self, uint by ) {
 
 /* from_vote_state_1_14_11 converts a "current" vote state object into
    the older "v1.14.11" version.  This destroys the "current" object in
-   the process.  spad is the bump allocator to be used, which must be
-   the same as the one used for v1.14.11.
-*/
+   the process. */
 
 // https://github.com/anza-xyz/agave/blob/v2.0.1/sdk/program/src/vote/state/vote_state_1_14_11.rs#L67
 static void
@@ -1809,7 +1807,7 @@ verify_and_get_vote_state( fd_borrowed_account_t *       vote_account,
                            fd_sol_sysvar_clock_t const * clock,
                            fd_pubkey_t const *           signers[FD_TXN_SIG_MAX],
                            fd_vote_state_t *             vote_state /* out */,
-                           fd_exec_instr_ctx_t const *   ctx /* spad */ ) {
+                           fd_exec_instr_ctx_t const *   ctx ) {
   int rc = 0;
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L1091
@@ -2275,6 +2273,9 @@ fd_vote_program_execute( fd_exec_instr_ctx_t * ctx ) {
       ctx->instr->data, ctx->instr->data_sz,
       &decode_result,
     &decoded_sz );
+  if( FD_UNLIKELY( decoded_sz>FD_TXN_MTU ) ) {
+    return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
+  }
   if( FD_UNLIKELY( decode_result != FD_BINCODE_SUCCESS ) ) {
     return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
   }
