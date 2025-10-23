@@ -731,51 +731,47 @@ extend_lookup_table( fd_exec_instr_ctx_t *       ctx,
     /* https://github.com/anza-xyz/agave/blob/v2.1.4/programs/address-lookup-table/src/processor.rs#L332 */
     fd_borrowed_account_drop( &payer_acct );
 
+    // Create account metas
+    fd_vm_rust_account_meta_t acct_metas[ 2UL ];
+    fd_native_cpi_create_account_meta( payer_key, 1, 1, &acct_metas[0] );
+    fd_native_cpi_create_account_meta( lut_key,   0, 1, &acct_metas[1] );
 
-    FD_SPAD_FRAME_BEGIN( ctx->txn_ctx->spad ) {
-      // Create account metas
-      fd_vm_rust_account_meta_t * acct_metas = (fd_vm_rust_account_meta_t *)
-                                                fd_spad_alloc( ctx->txn_ctx->spad, FD_VM_RUST_ACCOUNT_META_ALIGN, 2 * sizeof(fd_vm_rust_account_meta_t) );
-      fd_native_cpi_create_account_meta( payer_key, 1, 1, &acct_metas[0] );
-      fd_native_cpi_create_account_meta( lut_key,   0, 1, &acct_metas[1] );
+    // Create signers list
+    fd_pubkey_t signers[16];
+    ulong signers_cnt = 1UL;
+    signers[0]        = *payer_key;
 
-      // Create signers list
-      fd_pubkey_t signers[16];
-      ulong signers_cnt = 1UL;
-      signers[0]        = *payer_key;
-
-      // Create system program instruction
-      uchar instr_data[FD_TXN_MTU];
-      fd_system_program_instruction_t instr = {
-        .discriminant = fd_system_program_instruction_enum_transfer,
-        .inner = {
-          .transfer = required_lamports,
-        }
-      };
-
-      fd_bincode_encode_ctx_t encode_ctx = {
-        .data    = instr_data,
-        .dataend = instr_data + FD_TXN_MTU
-      };
-
-      // This should never fail.
-      int err = fd_system_program_instruction_encode( &instr, &encode_ctx );
-      if( FD_UNLIKELY( err ) ) {
-        return FD_EXECUTOR_INSTR_ERR_FATAL;
+    // Create system program instruction
+    uchar instr_data[FD_TXN_MTU];
+    fd_system_program_instruction_t instr = {
+      .discriminant = fd_system_program_instruction_enum_transfer,
+      .inner = {
+        .transfer = required_lamports,
       }
+    };
 
-      err = fd_native_cpi_native_invoke( ctx,
-                                         &fd_solana_system_program_id,
-                                         instr_data,
-                                         FD_TXN_MTU,
-                                         acct_metas,
-                                         2UL,
-                                         signers,
-                                         signers_cnt );
-      if( FD_UNLIKELY( err ) ) {
-        return err;
-      }
-    } FD_SPAD_FRAME_END;
+    fd_bincode_encode_ctx_t encode_ctx = {
+      .data    = instr_data,
+      .dataend = instr_data + FD_TXN_MTU
+    };
+
+    // This should never fail.
+    int err = fd_system_program_instruction_encode( &instr, &encode_ctx );
+    if( FD_UNLIKELY( err ) ) {
+      return FD_EXECUTOR_INSTR_ERR_FATAL;
+    }
+
+    err = fd_native_cpi_native_invoke( ctx,
+                                        &fd_solana_system_program_id,
+                                        instr_data,
+                                        FD_TXN_MTU,
+                                        acct_metas,
+                                        2UL,
+                                        signers,
+                                        signers_cnt );
+    if( FD_UNLIKELY( err ) ) {
+      return err;
+    }
   }
 
   return FD_EXECUTOR_INSTR_SUCCESS;

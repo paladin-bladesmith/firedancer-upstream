@@ -678,11 +678,14 @@ fd_loader_v4_program_instruction_transfer_authority( fd_exec_instr_ctx_t * instr
   return FD_EXECUTOR_INSTR_SUCCESS;
 }
 
-/* `process_instruction_finalize()` finalizes the program account, rendering it immutable.
+/* `process_instruction_finalize()` finalizes the program account,
+   rendering it immutable.
 
    Other notes:
-   - Users must specify a "next version" which, from my inspection, serves no functional purpose besides showing up
-     as extra information on a block explorer. The next version can be itself.
+   - Users must specify a "next version" which, from my inspection,
+     serves no functional purpose besides showing up
+     as extra information on a block explorer. The next version can be
+     itself.
    - The next version must be a program that...
     - Is not finalized
     - Has the same authority as the current program
@@ -789,134 +792,133 @@ fd_loader_v4_program_execute( fd_exec_instr_ctx_t * instr_ctx ) {
     return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
   }
 
-  FD_SPAD_FRAME_BEGIN( instr_ctx->txn_ctx->spad ) {
-    int rc = FD_EXECUTOR_INSTR_SUCCESS;
+  int rc = FD_EXECUTOR_INSTR_SUCCESS;
 
-    /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L494 */
-    fd_pubkey_t const * program_id = NULL;
-    rc = fd_exec_instr_ctx_get_last_program_key( instr_ctx, &program_id );
+  /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L494 */
+  fd_pubkey_t const * program_id = NULL;
+  rc = fd_exec_instr_ctx_get_last_program_key( instr_ctx, &program_id );
+  if( FD_UNLIKELY( rc ) ) {
+    return rc;
+  }
+
+  /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L495-L519 */
+  if( !memcmp( program_id, fd_solana_bpf_loader_v4_program_id.key, sizeof(fd_pubkey_t) ) ) {
+    /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L496 */
+    FD_EXEC_CU_UPDATE( instr_ctx, LOADER_V4_DEFAULT_COMPUTE_UNITS );
+
+    /* Note the dataend is capped at a 1232 bytes offset to mirror the semantics of `limited_deserialize`.
+       https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L497 */
+    uchar __attribute__((aligned(FD_BPF_UPGRADEABLE_LOADER_PROGRAM_INSTRUCTION_ALIGN))) instruction_mem[ FD_TXN_MTU ] = {0};
+    fd_loader_v4_program_instruction_t * instruction = fd_bincode_decode_static(
+        loader_v4_program_instruction,
+        instruction_mem,
+        instr_ctx->instr->data,
+        instr_ctx->instr->data_sz > FD_TXN_MTU ? FD_TXN_MTU : instr_ctx->instr->data_sz,
+        NULL );
+    if( FD_UNLIKELY( !instruction ) ) {
+      return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
+    }
+
+    /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L497-L518 */
+    switch( instruction->discriminant ) {
+      case fd_loader_v4_program_instruction_enum_write: {
+        /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L498-L500 */
+        rc = fd_loader_v4_program_instruction_write( instr_ctx, &instruction->inner.write );
+        break;
+      }
+      case fd_loader_v4_program_instruction_enum_copy: {
+        /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L501-L507 */
+        rc = fd_loader_v4_program_instruction_copy( instr_ctx, &instruction->inner.copy );
+        break;
+      }
+      case fd_loader_v4_program_instruction_enum_set_program_length: {
+        /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L508-L510 */
+        rc = fd_loader_v4_program_instruction_set_program_length( instr_ctx, &instruction->inner.set_program_length );
+        break;
+      }
+      case fd_loader_v4_program_instruction_enum_deploy: {
+        /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L511 */
+        rc = fd_loader_v4_program_instruction_deploy( instr_ctx );
+        break;
+      }
+      case fd_loader_v4_program_instruction_enum_retract: {
+        /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L512 */
+        rc = fd_loader_v4_program_instruction_retract( instr_ctx );
+        break;
+      }
+      case fd_loader_v4_program_instruction_enum_transfer_authority: {
+        /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L513-L515 */
+        rc = fd_loader_v4_program_instruction_transfer_authority( instr_ctx );
+        break;
+      }
+      case fd_loader_v4_program_instruction_enum_finalize: {
+        /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L516 */
+        rc = fd_loader_v4_program_instruction_finalize( instr_ctx );
+        break;
+      }
+    }
+  } else {
+    /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L520 */
+    fd_guarded_borrowed_account_t program = {0};
+    rc = fd_exec_instr_ctx_try_borrow_last_program_account( instr_ctx, &program );
     if( FD_UNLIKELY( rc ) ) {
       return rc;
     }
 
-    /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L495-L519 */
-    if( !memcmp( program_id, fd_solana_bpf_loader_v4_program_id.key, sizeof(fd_pubkey_t) ) ) {
-      /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L496 */
-      FD_EXEC_CU_UPDATE( instr_ctx, LOADER_V4_DEFAULT_COMPUTE_UNITS );
+    /* Work around differences in program caching behavior between
+       Fireadncer and Agave here.
 
-      /* Note the dataend is capped at a 1232 bytes offset to mirror the semantics of `limited_deserialize`.
-         https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L497 */
-      uchar __attribute__((aligned(FD_BPF_UPGRADEABLE_LOADER_PROGRAM_INSTRUCTION_ALIGN))) instruction_mem[ FD_TXN_MTU ] = {0};
-      fd_loader_v4_program_instruction_t * instruction = fd_bincode_decode_static(
-          loader_v4_program_instruction,
-          instruction_mem,
-          instr_ctx->instr->data,
-          instr_ctx->instr->data_sz > FD_TXN_MTU ? FD_TXN_MTU : instr_ctx->instr->data_sz,
-          NULL );
-      if( FD_UNLIKELY( !instruction ) ) {
-        return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
-      }
+       Agave includes load failures due to program metadata (e.g.
+       "DelayVisibility", "Closed") in their cache.  Firedancer
+       does not create cache entries for these states, instead only
+       including load results ("FailedVerification", "Loaded").
 
-      /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L497-L518 */
-      switch( instruction->discriminant ) {
-        case fd_loader_v4_program_instruction_enum_write: {
-          /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L498-L500 */
-          rc = fd_loader_v4_program_instruction_write( instr_ctx, &instruction->inner.write );
-          break;
-        }
-        case fd_loader_v4_program_instruction_enum_copy: {
-          /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L501-L507 */
-          rc = fd_loader_v4_program_instruction_copy( instr_ctx, &instruction->inner.copy );
-          break;
-        }
-        case fd_loader_v4_program_instruction_enum_set_program_length: {
-          /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L508-L510 */
-          rc = fd_loader_v4_program_instruction_set_program_length( instr_ctx, &instruction->inner.set_program_length );
-          break;
-        }
-        case fd_loader_v4_program_instruction_enum_deploy: {
-          /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L511 */
-          rc = fd_loader_v4_program_instruction_deploy( instr_ctx );
-          break;
-        }
-        case fd_loader_v4_program_instruction_enum_retract: {
-          /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L512 */
-          rc = fd_loader_v4_program_instruction_retract( instr_ctx );
-          break;
-        }
-        case fd_loader_v4_program_instruction_enum_transfer_authority: {
-          /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L513-L515 */
-          rc = fd_loader_v4_program_instruction_transfer_authority( instr_ctx );
-          break;
-        }
-        case fd_loader_v4_program_instruction_enum_finalize: {
-          /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L516 */
-          rc = fd_loader_v4_program_instruction_finalize( instr_ctx );
-          break;
-        }
-      }
-    } else {
-      /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L520 */
-      fd_guarded_borrowed_account_t program = {0};
-      rc = fd_exec_instr_ctx_try_borrow_last_program_account( instr_ctx, &program );
-      if( FD_UNLIKELY( rc ) ) {
-        return rc;
-      }
+       Therefore, Firedancer recovers the DelayVisibility and Closed
+       states on-the-fly before querying cahce. */
 
-      /* Work around differences in program caching behavior between
-         Fireadncer and Agave here.
-
-         Agave includes load failures due to program metadata (e.g.
-         "DelayVisibility", "Closed") in their cache.  Firedancer
-         does not create cache entries for these states, instead only
-         including load results ("FailedVerification", "Loaded").
-
-         Therefore, Firedancer recovers the DelayVisibility and Closed
-         states on-the-fly before querying cahce. */
-
-      fd_loader_v4_state_t const * state = fd_loader_v4_get_state( program.acct, &rc );
-      if( FD_UNLIKELY( rc ) ) {
-        fd_log_collector_msg_literal( instr_ctx, "Program is not deployed" );
-        return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
-      }
-
-      if( FD_UNLIKELY( fd_loader_v4_status_is_retracted( state ) ) ) {
-        fd_log_collector_msg_literal( instr_ctx, "Program is not deployed" );
-        return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
-      }
-
-      /* Handle `DelayedVisibility` case */
-      if( FD_UNLIKELY( state->slot>=instr_ctx->txn_ctx->slot ) ) {
-        fd_log_collector_msg_literal( instr_ctx, "Program is not deployed" );
-        return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
-      }
-
-      /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L522-L528 */
-      fd_prog_load_env_t load_env[1]; fd_prog_load_env_from_bank( load_env, instr_ctx->txn_ctx->bank );
-      fd_progcache_rec_t const * cache_entry =
-          fd_progcache_pull( instr_ctx->txn_ctx->progcache,
-                             instr_ctx->txn_ctx->funk,
-                             instr_ctx->txn_ctx->xid,
-                             program_id,
-                             load_env );
-      if( FD_UNLIKELY( !cache_entry ) ) {
-        fd_log_collector_msg_literal( instr_ctx, "Program is not cached" );
-        return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
-      }
-
-      /* The program may be in the cache but could have failed verification in the current epoch. */
-      if( FD_UNLIKELY( cache_entry->executable==0 ) ) {
-        fd_log_collector_msg_literal( instr_ctx, "Program is not deployed" );
-        return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
-      }
-
-      /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L531 */
-      fd_borrowed_account_drop( &program );
-
-      /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L542 */
-      rc = fd_bpf_execute( instr_ctx, cache_entry, 0 );
+    fd_loader_v4_state_t const * state = fd_loader_v4_get_state( program.acct, &rc );
+    if( FD_UNLIKELY( rc ) ) {
+      fd_log_collector_msg_literal( instr_ctx, "Program is not deployed" );
+      return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
     }
 
-    return rc;
-  } FD_SPAD_FRAME_END;
+    if( FD_UNLIKELY( fd_loader_v4_status_is_retracted( state ) ) ) {
+      fd_log_collector_msg_literal( instr_ctx, "Program is not deployed" );
+      return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
+    }
+
+    /* Handle `DelayedVisibility` case */
+    if( FD_UNLIKELY( state->slot>=instr_ctx->txn_ctx->slot ) ) {
+      fd_log_collector_msg_literal( instr_ctx, "Program is not deployed" );
+      return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
+    }
+
+    /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L522-L528 */
+    fd_prog_load_env_t load_env[1]; fd_prog_load_env_from_bank( load_env, instr_ctx->txn_ctx->bank );
+    fd_progcache_rec_t const * cache_entry =
+        fd_progcache_pull( instr_ctx->txn_ctx->progcache,
+                            instr_ctx->txn_ctx->funk,
+                            instr_ctx->txn_ctx->xid,
+                            program_id,
+                            load_env );
+    if( FD_UNLIKELY( !cache_entry ) ) {
+      fd_log_collector_msg_literal( instr_ctx, "Program is not cached" );
+      return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
+    }
+
+    /* The program may be in the cache but could have failed
+       verification in the current epoch. */
+    if( FD_UNLIKELY( cache_entry->executable==0 ) ) {
+      fd_log_collector_msg_literal( instr_ctx, "Program is not deployed" );
+      return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
+    }
+
+    /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L531 */
+    fd_borrowed_account_drop( &program );
+
+    /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/loader-v4/src/lib.rs#L542 */
+    rc = fd_bpf_execute( instr_ctx, cache_entry, 0 );
+  }
+
+  return rc;
 }
