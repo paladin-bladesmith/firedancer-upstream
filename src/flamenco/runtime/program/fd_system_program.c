@@ -635,9 +635,10 @@ fd_system_program_execute( fd_exec_instr_ctx_t * ctx ) {
   uchar instr_mem[ FD_SYSTEM_PROGRAM_INSTR_FOOTPRINT ] __attribute__((aligned(alignof(fd_system_program_instruction_t))));
 
   int decode_err;
-  fd_system_program_instruction_t * instruction = fd_bincode_decode_static(
+  fd_system_program_instruction_t * instruction = fd_bincode_decode_static_limited_deserialize(
       system_program_instruction, instr_mem,
       data, ctx->instr->data_sz,
+      FD_TXN_MTU,
       &decode_err );
   if( FD_UNLIKELY( decode_err ) ) {
     return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
