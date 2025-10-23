@@ -4,6 +4,7 @@
 #include "fd_hashes.h"
 #include "fd_runtime.h"
 #include "fd_runtime_err.h"
+#include "fd_runtime_stack.h"
 
 #include "context/fd_exec_txn_ctx.h"
 
@@ -946,14 +947,14 @@ fd_executor_create_rollback_fee_payer_account( fd_exec_txn_ctx_t * txn_ctx,
         &err,
         NULL );
 
-    ulong  data_len       = fd_txn_account_get_data_len( &txn_ctx->accounts[FD_FEE_PAYER_TXN_IDX] );
-    void * fee_payer_data = fd_spad_alloc( txn_ctx->spad, FD_ACCOUNT_REC_ALIGN, sizeof(fd_account_meta_t) + data_len );
+    ulong   data_len       = fd_txn_account_get_data_len( &txn_ctx->accounts[FD_FEE_PAYER_TXN_IDX] );
+    uchar * fee_payer_data = txn_ctx->exec_stack->accounts.rollback_fee_payer_mem;
     fd_memcpy( fee_payer_data, (uchar *)meta, sizeof(fd_account_meta_t) + data_len );
     if( FD_UNLIKELY( !fd_txn_account_join( fd_txn_account_new(
           txn_ctx->rollback_fee_payer_account,
           fee_payer_key,
           (fd_account_meta_t *)fee_payer_data,
-          1 ), txn_ctx->spad_wksp ) ) ) {
+          1 ) ) ) ) {
       FD_LOG_CRIT(( "Failed to join txn account" ));
     }
 
@@ -1268,90 +1269,88 @@ int
 fd_execute_instr( fd_exec_txn_ctx_t * txn_ctx,
                   fd_instr_info_t *   instr ) {
   fd_sysvar_cache_t const * sysvar_cache = fd_bank_sysvar_cache_query( txn_ctx->bank );
-  FD_SPAD_FRAME_BEGIN( txn_ctx->spad ) {
-    int instr_exec_result = fd_instr_stack_push( txn_ctx, instr );
-    if( FD_UNLIKELY( instr_exec_result ) ) {
-      FD_TXN_PREPARE_ERR_OVERWRITE( txn_ctx );
-      FD_TXN_ERR_FOR_LOG_INSTR( txn_ctx, instr_exec_result, txn_ctx->instr_err_idx );
-      return instr_exec_result;
+  int instr_exec_result = fd_instr_stack_push( txn_ctx, instr );
+  if( FD_UNLIKELY( instr_exec_result ) ) {
+    FD_TXN_PREPARE_ERR_OVERWRITE( txn_ctx );
+    FD_TXN_ERR_FOR_LOG_INSTR( txn_ctx, instr_exec_result, txn_ctx->instr_err_idx );
+    return instr_exec_result;
+  }
+
+  /* `process_executable_chain()`
+      https://github.com/anza-xyz/agave/blob/v2.2.12/program-runtime/src/invoke_context.rs#L512-L619 */
+  fd_exec_instr_ctx_t * ctx = &txn_ctx->instr_stack[ txn_ctx->instr_stack_sz - 1 ];
+  *ctx = (fd_exec_instr_ctx_t) {
+    .instr        = instr,
+    .txn_ctx      = txn_ctx,
+    .sysvar_cache = sysvar_cache,
+  };
+  fd_base58_encode_32( txn_ctx->accounts[ instr->program_id ].pubkey->uc, NULL, ctx->program_id_base58 );
+
+  txn_ctx->instr_trace[ txn_ctx->instr_trace_length - 1 ] = (fd_exec_instr_trace_entry_t) {
+    .instr_info = instr,
+    .stack_height = txn_ctx->instr_stack_sz,
+  };
+
+  /* Look up the native program. We check for precompiles within the lookup function as well.
+     https://github.com/anza-xyz/agave/blob/v2.1.6/svm/src/message_processor.rs#L88 */
+  fd_exec_instr_fn_t native_prog_fn;
+  uchar              is_precompile;
+  int                err = fd_executor_lookup_native_program( &txn_ctx->accounts[ instr->program_id ],
+                                                              txn_ctx,
+                                                              &native_prog_fn,
+                                                              &is_precompile );
+
+  if( FD_UNLIKELY( err ) ) {
+    FD_TXN_PREPARE_ERR_OVERWRITE( txn_ctx );
+    FD_TXN_ERR_FOR_LOG_INSTR( txn_ctx, err, txn_ctx->instr_err_idx );
+    return err;
+  }
+
+  if( FD_LIKELY( native_prog_fn!=NULL ) ) {
+    /* If this branch is taken, we've found an entrypoint to execute. */
+    fd_log_collector_program_invoke( ctx );
+
+    /* Only reset the return data when executing a native builtin program (not a precompile)
+       https://github.com/anza-xyz/agave/blob/v2.1.6/program-runtime/src/invoke_context.rs#L536-L537 */
+    if( FD_LIKELY( !is_precompile ) ) {
+      fd_exec_txn_ctx_reset_return_data( txn_ctx );
     }
 
-    /* `process_executable_chain()`
-        https://github.com/anza-xyz/agave/blob/v2.2.12/program-runtime/src/invoke_context.rs#L512-L619 */
-    fd_exec_instr_ctx_t * ctx = &txn_ctx->instr_stack[ txn_ctx->instr_stack_sz - 1 ];
-    *ctx = (fd_exec_instr_ctx_t) {
-      .instr        = instr,
-      .txn_ctx      = txn_ctx,
-      .sysvar_cache = sysvar_cache,
-    };
-    fd_base58_encode_32( txn_ctx->accounts[ instr->program_id ].pubkey->uc, NULL, ctx->program_id_base58 );
-
-    txn_ctx->instr_trace[ txn_ctx->instr_trace_length - 1 ] = (fd_exec_instr_trace_entry_t) {
-      .instr_info = instr,
-      .stack_height = txn_ctx->instr_stack_sz,
-    };
-
-    /* Look up the native program. We check for precompiles within the lookup function as well.
-       https://github.com/anza-xyz/agave/blob/v2.1.6/svm/src/message_processor.rs#L88 */
-    fd_exec_instr_fn_t native_prog_fn;
-    uchar              is_precompile;
-    int                err = fd_executor_lookup_native_program( &txn_ctx->accounts[ instr->program_id ],
-                                                                txn_ctx,
-                                                                &native_prog_fn,
-                                                                &is_precompile );
-
-    if( FD_UNLIKELY( err ) ) {
-      FD_TXN_PREPARE_ERR_OVERWRITE( txn_ctx );
-      FD_TXN_ERR_FOR_LOG_INSTR( txn_ctx, err, txn_ctx->instr_err_idx );
-      return err;
-    }
-
-    if( FD_LIKELY( native_prog_fn!=NULL ) ) {
-      /* If this branch is taken, we've found an entrypoint to execute. */
-      fd_log_collector_program_invoke( ctx );
-
-      /* Only reset the return data when executing a native builtin program (not a precompile)
-         https://github.com/anza-xyz/agave/blob/v2.1.6/program-runtime/src/invoke_context.rs#L536-L537 */
-      if( FD_LIKELY( !is_precompile ) ) {
-        fd_exec_txn_ctx_reset_return_data( txn_ctx );
-      }
-
-      /* Execute the native program. */
-      instr_exec_result = native_prog_fn( ctx );
-    } else {
-      /* Unknown program. In this case specifically, we should not log the program id. */
-      instr_exec_result = FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
-      FD_TXN_PREPARE_ERR_OVERWRITE( txn_ctx );
-      FD_TXN_ERR_FOR_LOG_INSTR( txn_ctx, instr_exec_result, txn_ctx->instr_err_idx );
-      return fd_execute_instr_end( ctx, instr, instr_exec_result );
-    }
-
-    if( FD_LIKELY( instr_exec_result==FD_EXECUTOR_INSTR_SUCCESS ) ) {
-      /* Log success */
-      fd_log_collector_program_success( ctx );
-    } else {
-      /* Log failure cases.
-         We assume that the correct type of error is stored in ctx.
-         Syscalls are expected to log when the error is generated, while
-         native programs will be logged here.
-         (This is because syscall errors often carry data with them.)
-
-         TODO: This hackily handles cases where the exec_err and exec_err_kind
-         is not set yet. We should change our native programs to set
-         this in their respective processors. */
-      if( !txn_ctx->exec_err ) {
-        FD_TXN_PREPARE_ERR_OVERWRITE( txn_ctx );
-        FD_TXN_ERR_FOR_LOG_INSTR( txn_ctx, instr_exec_result, txn_ctx->instr_err_idx );
-        fd_log_collector_program_failure( ctx );
-      } else {
-        fd_log_collector_program_failure( ctx );
-        FD_TXN_PREPARE_ERR_OVERWRITE( txn_ctx );
-        FD_TXN_ERR_FOR_LOG_INSTR( txn_ctx, instr_exec_result, txn_ctx->instr_err_idx );
-      }
-    }
-
+    /* Execute the native program. */
+    instr_exec_result = native_prog_fn( ctx );
+  } else {
+    /* Unknown program. In this case specifically, we should not log the program id. */
+    instr_exec_result = FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
+    FD_TXN_PREPARE_ERR_OVERWRITE( txn_ctx );
+    FD_TXN_ERR_FOR_LOG_INSTR( txn_ctx, instr_exec_result, txn_ctx->instr_err_idx );
     return fd_execute_instr_end( ctx, instr, instr_exec_result );
-  } FD_SPAD_FRAME_END;
+  }
+
+  if( FD_LIKELY( instr_exec_result==FD_EXECUTOR_INSTR_SUCCESS ) ) {
+    /* Log success */
+    fd_log_collector_program_success( ctx );
+  } else {
+    /* Log failure cases.
+       We assume that the correct type of error is stored in ctx.
+       Syscalls are expected to log when the error is generated, while
+       native programs will be logged here.
+       (This is because syscall errors often carry data with them.)
+
+       TODO: This hackily handles cases where the exec_err and exec_err_kind
+       is not set yet. We should change our native programs to set
+       this in their respective processors. */
+    if( !txn_ctx->exec_err ) {
+      FD_TXN_PREPARE_ERR_OVERWRITE( txn_ctx );
+      FD_TXN_ERR_FOR_LOG_INSTR( txn_ctx, instr_exec_result, txn_ctx->instr_err_idx );
+      fd_log_collector_program_failure( ctx );
+    } else {
+      fd_log_collector_program_failure( ctx );
+      FD_TXN_PREPARE_ERR_OVERWRITE( txn_ctx );
+      FD_TXN_ERR_FOR_LOG_INSTR( txn_ctx, instr_exec_result, txn_ctx->instr_err_idx );
+    }
+  }
+
+  return fd_execute_instr_end( ctx, instr, instr_exec_result );
 }
 
 void
@@ -1428,7 +1427,6 @@ fd_executor_setup_txn_account( fd_exec_txn_ctx_t * txn_ctx,
 
   int                 is_writable  = fd_exec_txn_ctx_account_is_writable_idx( txn_ctx, idx ) || idx==FD_FEE_PAYER_TXN_IDX;
   fd_account_meta_t * account_meta = NULL;
-  fd_wksp_t *         data_wksp    = NULL;
 
   if( is_writable ) {
     /* If the account is writable or a fee payer, then we need to create
@@ -1436,7 +1434,7 @@ fd_executor_setup_txn_account( fd_exec_txn_ctx_t * txn_ctx,
        copy the account data into the staging area; otherwise, we need to
        initialize a new metadata. */
 
-    uchar * new_raw_data = fd_spad_alloc( txn_ctx->spad, FD_ACCOUNT_REC_ALIGN, FD_ACC_TOT_SZ_MAX );
+    uchar * new_raw_data = txn_ctx->exec_stack->accounts.accounts_mem[idx];
     ulong   dlen         = !!meta ? meta->dlen : 0UL;
 
     if( FD_LIKELY( meta ) ) {
@@ -1448,7 +1446,6 @@ fd_executor_setup_txn_account( fd_exec_txn_ctx_t * txn_ctx,
     }
 
     account_meta = (fd_account_meta_t *)new_raw_data;
-    data_wksp    = txn_ctx->spad_wksp;
 
   } else {
     /* If the account is not writable, then we can simply initialize
@@ -1458,11 +1455,9 @@ fd_executor_setup_txn_account( fd_exec_txn_ctx_t * txn_ctx,
 
     if( FD_LIKELY( err==FD_ACC_MGR_SUCCESS ) ) {
       account_meta = (fd_account_meta_t *)meta;
-      data_wksp    = fd_funk_wksp( txn_ctx->funk );
     } else {
-      uchar * mem = fd_spad_alloc( txn_ctx->spad, FD_TXN_ACCOUNT_ALIGN, sizeof(fd_account_meta_t) );
+      uchar * mem = txn_ctx->exec_stack->accounts.accounts_mem[idx];
       account_meta = (fd_account_meta_t *)mem;
-      data_wksp    = txn_ctx->spad_wksp;
       fd_account_meta_init( account_meta );
     }
   }
@@ -1471,7 +1466,7 @@ fd_executor_setup_txn_account( fd_exec_txn_ctx_t * txn_ctx,
       txn_account,
       acc,
       account_meta,
-      is_writable ), data_wksp ) ) ) {
+      is_writable ) ) ) ) {
     FD_LOG_CRIT(( "Failed to join txn account" ));
   }
 

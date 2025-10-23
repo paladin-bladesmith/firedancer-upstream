@@ -110,11 +110,7 @@ calculate_heap_cost( ulong heap_size, ulong heap_cost ) {
    for how we handle the concept of 'LoadedProgramType::DelayVisibility' in Firedancer.
 
    As a concrete example, our version of deploy_program does not have the
-   'account_size' argument because we do not update the funk record here.
-
-   The spad used for allocations can be either scoped to the executor or the
-   runtime depending on where it is called from. If a program is deployed from
-   the v3 contract, then the executor spad should be used. */
+   'account_size' argument because we do not update the funk record here. */
 int
 fd_deploy_program( fd_exec_instr_ctx_t * instr_ctx,
                    fd_pubkey_t const *   program_key,
@@ -463,11 +459,12 @@ fd_bpf_execute( fd_exec_instr_ctx_t *      instr_ctx,
   }
 
   if( FD_UNLIKELY( instr_ctx->txn_ctx->fuzz_config.enable_vm_tracing ) ) {
-    ulong event_max      = FD_RUNTIME_VM_TRACE_EVENT_MAX;
-    ulong event_data_max = FD_RUNTIME_VM_TRACE_EVENT_DATA_MAX;
-    vm->trace = fd_vm_trace_join( fd_vm_trace_new( fd_spad_alloc(
-    instr_ctx->txn_ctx->spad, fd_vm_trace_align(), fd_vm_trace_footprint( event_max, event_data_max ) ), event_max, event_data_max ) );
-    if( FD_UNLIKELY( !vm->trace ) ) FD_LOG_ERR(( "unable to create trace; make sure you've compiled with sufficient spad size " ));
+    /* TODO:FIXME: figure out what to do with 5 ~100mb buffers. */
+    // ulong event_max      = FD_RUNTIME_VM_TRACE_EVENT_MAX;
+    // ulong event_data_max = FD_RUNTIME_VM_TRACE_EVENT_DATA_MAX;
+    // vm->trace = fd_vm_trace_join( fd_vm_trace_new( fd_spad_alloc(
+    // instr_ctx->txn_ctx->spad, fd_vm_trace_align(), fd_vm_trace_footprint( event_max, event_data_max ) ), event_max, event_data_max ) );
+    // if( FD_UNLIKELY( !vm->trace ) ) FD_LOG_ERR(( "unable to create trace; make sure you've compiled with sufficient spad size " ));
   }
 
   int exec_err = fd_vm_exec( vm );
@@ -818,10 +815,8 @@ common_extend_program( fd_exec_instr_ctx_t * instr_ctx,
       return FD_EXECUTOR_INSTR_ERR_FATAL;
     }
 
-    fd_vm_rust_account_meta_t * acct_metas = (fd_vm_rust_account_meta_t *)
-                                              fd_spad_alloc( instr_ctx->txn_ctx->spad,
-                                                             FD_VM_RUST_ACCOUNT_META_ALIGN,
-                                                             2UL * sizeof(fd_vm_rust_account_meta_t) );
+
+    fd_vm_rust_account_meta_t acct_metas[ 2UL ];
     fd_native_cpi_create_account_meta( payer_key,       1UL, 1UL, &acct_metas[ 0UL ] );
     fd_native_cpi_create_account_meta( programdata_key, 0UL, 1UL, &acct_metas[ 1UL ] );
 
@@ -1238,10 +1233,7 @@ process_loader_upgradeable_instruction( fd_exec_instr_ctx_t * instr_ctx ) {
         return FD_EXECUTOR_INSTR_ERR_FATAL;
       }
 
-      fd_vm_rust_account_meta_t * acct_metas = (fd_vm_rust_account_meta_t*)
-                                                fd_spad_alloc( instr_ctx->txn_ctx->spad,
-                                                               FD_VM_RUST_ACCOUNT_META_ALIGN,
-                                                               3UL * sizeof(fd_vm_rust_account_meta_t) );
+      fd_vm_rust_account_meta_t acct_metas[ 3UL ];
       fd_native_cpi_create_account_meta( payer_key,       1U, 1U, &acct_metas[ 0UL ] );
       fd_native_cpi_create_account_meta( programdata_key, 1U, 1U, &acct_metas[ 1UL ] );
       fd_native_cpi_create_account_meta( buffer_key,      0U, 1U, &acct_metas[ 2UL ] );

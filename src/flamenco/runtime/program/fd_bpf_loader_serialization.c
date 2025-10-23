@@ -317,7 +317,7 @@ fd_bpf_loader_input_serialize_aligned( fd_exec_instr_ctx_t *     ctx,
   /* 16-byte aligned buffer:
      https://github.com/anza-xyz/agave/blob/v3.0.0/program-runtime/src/serialization.rs#L60
    */
-  uchar * serialized_params            = fd_spad_alloc(
+  uchar * serialized_params = fd_spad_alloc(
     ctx->txn_ctx->spad,
     FD_RUNTIME_EBPF_HOST_ALIGN,
     fd_ulong_align_up( serialized_size, FD_RUNTIME_EBPF_HOST_ALIGN ) );

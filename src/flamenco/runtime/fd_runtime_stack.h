@@ -50,7 +50,8 @@ typedef union fd_runtime_stack fd_runtime_stack_t;
 
 struct fd_exec_stack {
   struct {
-    uchar mem[ FD_RUNTIME_WRITABLE_ACCOUNTS_MAX ][ FD_RUNTIME_ACC_SZ_MAX ]__attribute__((aligned(8UL)));
+    uchar rollback_fee_payer_mem[ FD_ACC_TOT_SZ_MAX ] __attribute__((aligned(FD_ACCOUNT_REC_ALIGN)));
+    uchar accounts_mem[ FD_RUNTIME_WRITABLE_ACCOUNTS_MAX ][ FD_ACC_TOT_SZ_MAX ]__attribute__((aligned(FD_ACCOUNT_REC_ALIGN)));
   } accounts;
 
   struct {
@@ -62,7 +63,7 @@ struct fd_exec_stack {
   } bpf_loader_program;
 
   struct {
-    /* TODO:FIXME: tight bound*/
+    /* TODO:FIXME: tighter bound */
 
     /* The vote program needs to have enough memory to store the worst
        case size versioned vote state and then */
