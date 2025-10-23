@@ -506,12 +506,14 @@ fd_loader_v4_program_instruction_deploy( fd_exec_instr_ctx_t * instr_ctx ) {
   }
   uchar const * programdata = fd_borrowed_account_get_data( &program ) + LOADER_V4_PROGRAM_DATA_OFFSET;
 
-  /* Our program cache is fundamentally different from Agave's. Here, they would perform verifications and
-     add the program to their cache, but we only perform verifications now and defer cache population to the
-     end of the slot. Since programs cannot be invoked until the next slot anyways, doing this is okay.
+  /* Our program cache is fundamentally different from Agave's.  Here,
+     they would perform verifications and add the program to their
+     cache, but we only perform verifications now and defer cache
+     population to the end of the slot.  Since programs cannot be
+     invoked until the next slot anyways, doing this is okay.
 
      https://github.com/anza-xyz/agave/blob/v2.2.13/programs/loader-v4/src/lib.rs#L309-L316 */
-  err = fd_deploy_program( instr_ctx, program.acct->pubkey, programdata, buffer_dlen - LOADER_V4_PROGRAM_DATA_OFFSET, instr_ctx->txn_ctx->spad );
+  err = fd_deploy_program( instr_ctx, program.acct->pubkey, programdata, buffer_dlen - LOADER_V4_PROGRAM_DATA_OFFSET );
   if( FD_UNLIKELY( err ) ) {
     return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
   }

@@ -54,6 +54,16 @@ struct fd_exec_stack {
   } accounts;
 
   struct {
+    uchar rodata[ FD_RUNTIME_ACC_SZ_MAX ] __attribute__((aligned(FD_SBPF_PROG_RODATA_ALIGN)));
+    /* TODO: tight bound here */
+    uchar sbpf_footprint[ FD_RUNTIME_ACC_SZ_MAX ] __attribute__((aligned(alignof(fd_sbpf_program_t))));
+
+    uchar programdata[ FD_RUNTIME_ACC_SZ_MAX ];
+  } bpf_loader_program;
+
+  struct {
+    /* TODO:FIXME: tight bound*/
+
     /* The vote program needs to have enough memory to store the worst
        case size versioned vote state and then */
     uchar vote_state_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));

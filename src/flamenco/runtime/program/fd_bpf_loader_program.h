@@ -69,8 +69,7 @@ int
 fd_deploy_program( fd_exec_instr_ctx_t * instr_ctx,
                    fd_pubkey_t const *   program_key,
                    uchar const *         programdata,
-                   ulong                 programdata_size,
-                   fd_spad_t *           spad );
+                   ulong                 programdata_size );
 
 int
 fd_bpf_execute( fd_exec_instr_ctx_t *      instr_ctx,

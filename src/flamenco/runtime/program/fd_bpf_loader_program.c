@@ -6,6 +6,7 @@
 #include "../fd_pubkey_utils.h"
 #include "../../../ballet/sbpf/fd_sbpf_loader.h"
 #include "../sysvar/fd_sysvar.h"
+#include "../fd_runtime_stack.h"
 #include "fd_bpf_loader_serialization.h"
 #include "fd_builtin_programs.h"
 #include "fd_native_cpi.h"
@@ -118,15 +119,13 @@ int
 fd_deploy_program( fd_exec_instr_ctx_t * instr_ctx,
                    fd_pubkey_t const *   program_key,
                    uchar const *         programdata,
-                   ulong                 programdata_size,
-                   fd_spad_t *           spad ) {
+                   ulong                 programdata_size ) {
   int deploy_mode                          = 1;
   int direct_mapping                       = FD_FEATURE_ACTIVE_BANK( instr_ctx->txn_ctx->bank, account_data_direct_mapping );
   int stricter_abi_and_runtime_constraints = FD_FEATURE_ACTIVE_BANK( instr_ctx->txn_ctx->bank, stricter_abi_and_runtime_constraints );
 
-  fd_sbpf_syscalls_t * syscalls = fd_sbpf_syscalls_new( fd_spad_alloc( spad,
-                                                                       fd_sbpf_syscalls_align(),
-                                                                       fd_sbpf_syscalls_footprint() ) );
+  uchar syscalls_mem[ FD_SBPF_SYSCALLS_FOOTPRINT ] __attribute__((aligned(FD_SBPF_SYSCALLS_ALIGN)));
+  fd_sbpf_syscalls_t * syscalls = fd_sbpf_syscalls_join( fd_sbpf_syscalls_new( syscalls_mem ) );
   if( FD_UNLIKELY( !syscalls ) ) {
     //TODO: full log including err
     fd_log_collector_msg_literal( instr_ctx, "Failed to register syscalls" );
@@ -154,21 +153,22 @@ fd_deploy_program( fd_exec_instr_ctx_t * instr_ctx,
   }
 
   /* Allocate rodata segment */
-  void * rodata = fd_spad_alloc( spad, FD_SBPF_PROG_RODATA_ALIGN, elf_info->bin_sz );
+  void * rodata = instr_ctx->txn_ctx->exec_stack->bpf_loader_program.rodata;
   if( FD_UNLIKELY( !rodata ) ) {
     return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
   }
 
   /* Allocate program buffer */
-  ulong  prog_align        = fd_sbpf_program_align();
-  ulong  prog_footprint    = fd_sbpf_program_footprint( elf_info );
-  fd_sbpf_program_t * prog = fd_sbpf_program_new( fd_spad_alloc( spad, prog_align, prog_footprint ), elf_info, rodata );
+  /* TODO:FIXME: size these out please */
+  //ulong  prog_align        = fd_sbpf_program_align();
+  //ulong  prog_footprint    = fd_sbpf_program_footprint( elf_info );
+  fd_sbpf_program_t * prog = fd_sbpf_program_new( instr_ctx->txn_ctx->exec_stack->bpf_loader_program.sbpf_footprint, elf_info, rodata );
   if( FD_UNLIKELY( !prog ) ) {
     FD_LOG_ERR(( "fd_sbpf_program_new() failed" ));
   }
 
   /* Load program */
-  void * scratch = fd_spad_alloc( spad, 1UL, programdata_size );
+  void * scratch = instr_ctx->txn_ctx->exec_stack->bpf_loader_program.programdata;
   int err = fd_sbpf_program_load( prog, programdata, programdata_size, syscalls, &config, scratch, programdata_size );
   if( FD_UNLIKELY( err ) ) {
     return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
@@ -372,10 +372,10 @@ fd_bpf_execute( fd_exec_instr_ctx_t *      instr_ctx,
                 fd_progcache_rec_t const * cache_entry,
                 uchar                      is_deprecated ) {
 
-  int err                       = FD_EXECUTOR_INSTR_SUCCESS;
-  fd_sbpf_syscalls_t * syscalls = fd_sbpf_syscalls_new( fd_spad_alloc( instr_ctx->txn_ctx->spad,
-                                                                       fd_sbpf_syscalls_align(),
-                                                                       fd_sbpf_syscalls_footprint() ) );
+  int err = FD_EXECUTOR_INSTR_SUCCESS;
+
+  uchar syscalls_mem[ FD_SBPF_SYSCALLS_FOOTPRINT ] __attribute__((aligned(FD_SBPF_SYSCALLS_ALIGN)));
+  fd_sbpf_syscalls_t * syscalls = fd_sbpf_syscalls_join( fd_sbpf_syscalls_new( syscalls_mem ) );
   if( FD_UNLIKELY( !syscalls ) ) {
     FD_LOG_CRIT(( "Unable to allocate syscalls" ));
   }
@@ -858,7 +858,7 @@ common_extend_program( fd_exec_instr_ctx_t * instr_ctx,
   ulong         programdata_size = new_len - PROGRAMDATA_METADATA_SIZE;
 
   /* https://github.com/anza-xyz/agave/blob/v2.3.1/programs/bpf_loader/src/lib.rs#L1512-L1522 */
-  err = fd_deploy_program( instr_ctx, program_account.acct->pubkey, programdata_data, programdata_size, instr_ctx->txn_ctx->spad );
+  err = fd_deploy_program( instr_ctx, program_account.acct->pubkey, programdata_data, programdata_size );
   if( FD_UNLIKELY( err ) ) {
     return err;
   }
@@ -1276,7 +1276,7 @@ process_loader_upgradeable_instruction( fd_exec_instr_ctx_t * instr_ctx ) {
 
       const uchar * buffer_data = fd_borrowed_account_get_data( &buffer ) + buffer_data_offset;
 
-      err = fd_deploy_program( instr_ctx, program.acct->pubkey, buffer_data, buffer_data_len, instr_ctx->txn_ctx->spad );
+      err = fd_deploy_program( instr_ctx, program.acct->pubkey, buffer_data, buffer_data_len );
       if( FD_UNLIKELY( err ) ) {
         return err;
       }
@@ -1556,7 +1556,7 @@ process_loader_upgradeable_instruction( fd_exec_instr_ctx_t * instr_ctx ) {
       }
 
       const uchar * buffer_data = fd_borrowed_account_get_data( &buffer ) + buffer_data_offset;
-      err = fd_deploy_program( instr_ctx, program.acct->pubkey, buffer_data, buffer_data_len, instr_ctx->txn_ctx->spad );
+      err = fd_deploy_program( instr_ctx, program.acct->pubkey, buffer_data, buffer_data_len );
       if( FD_UNLIKELY( err ) ) {
         return err;
       }
@@ -2194,102 +2194,133 @@ process_loader_upgradeable_instruction( fd_exec_instr_ctx_t * instr_ctx ) {
       /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/bpf_loader/src/lib.rs#L1439 */
       fd_borrowed_account_drop( &programdata );
 
-      FD_SPAD_FRAME_BEGIN( instr_ctx->txn_ctx->spad ) {
-        uchar                              instr_data[FD_TXN_MTU];
-        fd_loader_v4_program_instruction_t instr      = {0};
-        fd_bincode_encode_ctx_t            encode_ctx = {0};
-        fd_vm_rust_account_meta_t *        acct_metas = fd_spad_alloc( instr_ctx->txn_ctx->spad,
-                                                                       FD_VM_RUST_ACCOUNT_META_ALIGN,
-                                                                       3UL * sizeof(fd_vm_rust_account_meta_t) );
+      uchar                              instr_data[FD_TXN_MTU];
+      fd_loader_v4_program_instruction_t instr      = {0};
+      fd_bincode_encode_ctx_t            encode_ctx = {0};
+      fd_vm_rust_account_meta_t          acct_metas[ 3UL ];
 
-        /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/bpf_loader/src/lib.rs#L1441-L1484 */
-        if( FD_LIKELY( program_len>0UL ) ) {
+      /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/bpf_loader/src/lib.rs#L1441-L1484 */
+      if( FD_LIKELY( program_len>0UL ) ) {
 
-          /* Set program length
-             https://github.com/anza-xyz/agave/blob/v2.2.6/programs/bpf_loader/src/lib.rs#L1442-L1451 */
-          fd_native_cpi_create_account_meta( program_address,            0, 1, &acct_metas[0] );
-          fd_native_cpi_create_account_meta( provided_authority_address, 1, 0, &acct_metas[1] );
-          fd_native_cpi_create_account_meta( program_address,            0, 1, &acct_metas[2] );
+        /* Set program length
+           https://github.com/anza-xyz/agave/blob/v2.2.6/programs/bpf_loader/src/lib.rs#L1442-L1451 */
+        fd_native_cpi_create_account_meta( program_address,            0, 1, &acct_metas[0] );
+        fd_native_cpi_create_account_meta( provided_authority_address, 1, 0, &acct_metas[1] );
+        fd_native_cpi_create_account_meta( program_address,            0, 1, &acct_metas[2] );
 
-          instr = (fd_loader_v4_program_instruction_t) {
-            .discriminant = fd_loader_v4_program_instruction_enum_set_program_length,
-            .inner = {
-              .set_program_length = {
-                .new_size = (uint)program_len
-              }
+        instr = (fd_loader_v4_program_instruction_t) {
+          .discriminant = fd_loader_v4_program_instruction_enum_set_program_length,
+          .inner = {
+            .set_program_length = {
+              .new_size = (uint)program_len
             }
-          };
-
-          encode_ctx = (fd_bincode_encode_ctx_t) {
-            .data    = instr_data,
-            .dataend = instr_data + FD_TXN_MTU
-          };
-
-          // This should never fail.
-          err = fd_loader_v4_program_instruction_encode( &instr, &encode_ctx );
-          if( FD_UNLIKELY( err ) ) {
-            return FD_EXECUTOR_INSTR_ERR_FATAL;
           }
+        };
 
-          err = fd_native_cpi_native_invoke( instr_ctx,
-                                             &fd_solana_bpf_loader_v4_program_id,
-                                             instr_data,
-                                             FD_TXN_MTU,
-                                             acct_metas,
-                                             3UL,
-                                             NULL,
-                                             0UL );
-          if( FD_UNLIKELY( err ) ) {
-            return err;
-          }
+        encode_ctx = (fd_bincode_encode_ctx_t) {
+          .data    = instr_data,
+          .dataend = instr_data + FD_TXN_MTU
+        };
 
-          /* Copy
-             https://github.com/anza-xyz/agave/blob/v2.2.6/programs/bpf_loader/src/lib.rs#L1453-L1464 */
-          fd_native_cpi_create_account_meta( program_address,            0, 1, &acct_metas[0] );
-          fd_native_cpi_create_account_meta( provided_authority_address, 1, 0, &acct_metas[1] );
-          fd_native_cpi_create_account_meta( programdata_address,        0, 0, &acct_metas[2] );
+        // This should never fail.
+        err = fd_loader_v4_program_instruction_encode( &instr, &encode_ctx );
+        if( FD_UNLIKELY( err ) ) {
+          return FD_EXECUTOR_INSTR_ERR_FATAL;
+        }
 
-          instr = (fd_loader_v4_program_instruction_t) {
-            .discriminant = fd_loader_v4_program_instruction_enum_copy,
-            .inner = {
-              .copy = {
-                .destination_offset = 0U,
-                .source_offset      = 0U,
-                .length             = (uint)program_len
-              }
+        err = fd_native_cpi_native_invoke( instr_ctx,
+                                            &fd_solana_bpf_loader_v4_program_id,
+                                            instr_data,
+                                            FD_TXN_MTU,
+                                            acct_metas,
+                                            3UL,
+                                            NULL,
+                                            0UL );
+        if( FD_UNLIKELY( err ) ) {
+          return err;
+        }
+
+        /* Copy
+           https://github.com/anza-xyz/agave/blob/v2.2.6/programs/bpf_loader/src/lib.rs#L1453-L1464 */
+        fd_native_cpi_create_account_meta( program_address,            0, 1, &acct_metas[0] );
+        fd_native_cpi_create_account_meta( provided_authority_address, 1, 0, &acct_metas[1] );
+        fd_native_cpi_create_account_meta( programdata_address,        0, 0, &acct_metas[2] );
+
+        instr = (fd_loader_v4_program_instruction_t) {
+          .discriminant = fd_loader_v4_program_instruction_enum_copy,
+          .inner = {
+            .copy = {
+              .destination_offset = 0U,
+              .source_offset      = 0U,
+              .length             = (uint)program_len
             }
-          };
-
-          encode_ctx = (fd_bincode_encode_ctx_t) {
-            .data    = instr_data,
-            .dataend = instr_data + FD_TXN_MTU
-          };
-
-          // This should never fail.
-          err = fd_loader_v4_program_instruction_encode( &instr, &encode_ctx );
-          if( FD_UNLIKELY( err ) ) {
-            return FD_EXECUTOR_INSTR_ERR_FATAL;
           }
+        };
 
-          err = fd_native_cpi_native_invoke( instr_ctx,
-                                             &fd_solana_bpf_loader_v4_program_id,
-                                             instr_data,
-                                             FD_TXN_MTU,
-                                             acct_metas,
-                                             3UL,
-                                             NULL,
-                                             0UL );
-          if( FD_UNLIKELY( err ) ) {
-            return err;
-          }
+        encode_ctx = (fd_bincode_encode_ctx_t) {
+          .data    = instr_data,
+          .dataend = instr_data + FD_TXN_MTU
+        };
 
-          /* Deploy
-             https://github.com/anza-xyz/agave/blob/v2.2.6/programs/bpf_loader/src/lib.rs#L1466-L1473 */
+        // This should never fail.
+        err = fd_loader_v4_program_instruction_encode( &instr, &encode_ctx );
+        if( FD_UNLIKELY( err ) ) {
+          return FD_EXECUTOR_INSTR_ERR_FATAL;
+        }
+
+        err = fd_native_cpi_native_invoke( instr_ctx,
+                                            &fd_solana_bpf_loader_v4_program_id,
+                                            instr_data,
+                                            FD_TXN_MTU,
+                                            acct_metas,
+                                            3UL,
+                                            NULL,
+                                            0UL );
+        if( FD_UNLIKELY( err ) ) {
+          return err;
+        }
+
+        /* Deploy
+           https://github.com/anza-xyz/agave/blob/v2.2.6/programs/bpf_loader/src/lib.rs#L1466-L1473 */
+        fd_native_cpi_create_account_meta( program_address,            0, 1, &acct_metas[0] );
+        fd_native_cpi_create_account_meta( provided_authority_address, 1, 0, &acct_metas[1] );
+
+        instr = (fd_loader_v4_program_instruction_t) {
+          .discriminant = fd_loader_v4_program_instruction_enum_deploy,
+        };
+
+        encode_ctx = (fd_bincode_encode_ctx_t) {
+          .data    = instr_data,
+          .dataend = instr_data + FD_TXN_MTU
+        };
+
+        // This should never fail.
+        err = fd_loader_v4_program_instruction_encode( &instr, &encode_ctx );
+        if( FD_UNLIKELY( err ) ) {
+          return FD_EXECUTOR_INSTR_ERR_FATAL;
+        }
+
+        err = fd_native_cpi_native_invoke( instr_ctx,
+                                          &fd_solana_bpf_loader_v4_program_id,
+                                          instr_data,
+                                          FD_TXN_MTU,
+                                          acct_metas,
+                                          2UL,
+                                          NULL,
+                                          0UL );
+        if( FD_UNLIKELY( err ) ) {
+          return err;
+        }
+
+        /* Finalize (if no upgrade authority address provided)
+            https://github.com/anza-xyz/agave/blob/v2.2.6/programs/bpf_loader/src/lib.rs#L1475-L1484 */
+        if( upgrade_authority_address==NULL ) {
           fd_native_cpi_create_account_meta( program_address,            0, 1, &acct_metas[0] );
           fd_native_cpi_create_account_meta( provided_authority_address, 1, 0, &acct_metas[1] );
+          fd_native_cpi_create_account_meta( program_address,            0, 0, &acct_metas[2] );
 
           instr = (fd_loader_v4_program_instruction_t) {
-            .discriminant = fd_loader_v4_program_instruction_enum_deploy,
+            .discriminant = fd_loader_v4_program_instruction_enum_finalize,
           };
 
           encode_ctx = (fd_bincode_encode_ctx_t) {
@@ -2308,83 +2339,48 @@ process_loader_upgradeable_instruction( fd_exec_instr_ctx_t * instr_ctx ) {
                                             instr_data,
                                             FD_TXN_MTU,
                                             acct_metas,
-                                            2UL,
+                                            3UL,
                                             NULL,
                                             0UL );
           if( FD_UNLIKELY( err ) ) {
             return err;
           }
+        } else if( !memcmp( fd_solana_migration_authority.key, provided_authority_address->key, sizeof(fd_pubkey_t) ) ) {
 
-          /* Finalize (if no upgrade authority address provided)
-             https://github.com/anza-xyz/agave/blob/v2.2.6/programs/bpf_loader/src/lib.rs#L1475-L1484 */
-          if( upgrade_authority_address==NULL ) {
-            fd_native_cpi_create_account_meta( program_address,            0, 1, &acct_metas[0] );
-            fd_native_cpi_create_account_meta( provided_authority_address, 1, 0, &acct_metas[1] );
-            fd_native_cpi_create_account_meta( program_address,            0, 0, &acct_metas[2] );
+          /* Transfer authority
+             https://github.com/anza-xyz/agave/blob/v2.2.6/programs/bpf_loader/src/lib.rs#L1486-L1494 */
+          fd_native_cpi_create_account_meta( program_address,            0, 1, &acct_metas[0] );
+          fd_native_cpi_create_account_meta( provided_authority_address, 1, 0, &acct_metas[1] );
+          fd_native_cpi_create_account_meta( upgrade_authority_address,  1, 0, &acct_metas[2] );
 
-            instr = (fd_loader_v4_program_instruction_t) {
-              .discriminant = fd_loader_v4_program_instruction_enum_finalize,
-            };
+          instr = (fd_loader_v4_program_instruction_t) {
+            .discriminant = fd_loader_v4_program_instruction_enum_transfer_authority,
+          };
 
-            encode_ctx = (fd_bincode_encode_ctx_t) {
-              .data    = instr_data,
-              .dataend = instr_data + FD_TXN_MTU
-            };
+          encode_ctx = (fd_bincode_encode_ctx_t) {
+            .data    = instr_data,
+            .dataend = instr_data + FD_TXN_MTU
+          };
 
-            // This should never fail.
-            err = fd_loader_v4_program_instruction_encode( &instr, &encode_ctx );
-            if( FD_UNLIKELY( err ) ) {
-              return FD_EXECUTOR_INSTR_ERR_FATAL;
-            }
+          // This should never fail.
+          err = fd_loader_v4_program_instruction_encode( &instr, &encode_ctx );
+          if( FD_UNLIKELY( err ) ) {
+            return FD_EXECUTOR_INSTR_ERR_FATAL;
+          }
 
-            err = fd_native_cpi_native_invoke( instr_ctx,
-                                              &fd_solana_bpf_loader_v4_program_id,
-                                              instr_data,
-                                              FD_TXN_MTU,
-                                              acct_metas,
-                                              3UL,
-                                              NULL,
-                                              0UL );
-            if( FD_UNLIKELY( err ) ) {
-              return err;
-            }
-          } else if( !memcmp( fd_solana_migration_authority.key, provided_authority_address->key, sizeof(fd_pubkey_t) ) ) {
-
-            /* Transfer authority
-               https://github.com/anza-xyz/agave/blob/v2.2.6/programs/bpf_loader/src/lib.rs#L1486-L1494 */
-            fd_native_cpi_create_account_meta( program_address,            0, 1, &acct_metas[0] );
-            fd_native_cpi_create_account_meta( provided_authority_address, 1, 0, &acct_metas[1] );
-            fd_native_cpi_create_account_meta( upgrade_authority_address,  1, 0, &acct_metas[2] );
-
-            instr = (fd_loader_v4_program_instruction_t) {
-              .discriminant = fd_loader_v4_program_instruction_enum_transfer_authority,
-            };
-
-            encode_ctx = (fd_bincode_encode_ctx_t) {
-              .data    = instr_data,
-              .dataend = instr_data + FD_TXN_MTU
-            };
-
-            // This should never fail.
-            err = fd_loader_v4_program_instruction_encode( &instr, &encode_ctx );
-            if( FD_UNLIKELY( err ) ) {
-              return FD_EXECUTOR_INSTR_ERR_FATAL;
-            }
-
-            err = fd_native_cpi_native_invoke( instr_ctx,
-                                              &fd_solana_bpf_loader_v4_program_id,
-                                              instr_data,
-                                              FD_TXN_MTU,
-                                              acct_metas,
-                                              3UL,
-                                              NULL,
-                                              0UL );
-            if( FD_UNLIKELY( err ) ) {
-              return err;
-            }
+          err = fd_native_cpi_native_invoke( instr_ctx,
+                                            &fd_solana_bpf_loader_v4_program_id,
+                                            instr_data,
+                                            FD_TXN_MTU,
+                                            acct_metas,
+                                            3UL,
+                                            NULL,
+                                            0UL );
+          if( FD_UNLIKELY( err ) ) {
+            return err;
           }
         }
-      } FD_SPAD_FRAME_END;
+      }
 
       /* https://github.com/anza-xyz/agave/blob/v2.2.6/programs/bpf_loader/src/lib.rs#L1500-L1501 */
       err = fd_exec_instr_ctx_try_borrow_instr_account( instr_ctx , 0U, &programdata );
@@ -2417,187 +2413,87 @@ process_loader_upgradeable_instruction( fd_exec_instr_ctx_t * instr_ctx ) {
 /* https://github.com/anza-xyz/agave/blob/77daab497df191ef485a7ad36ed291c1874596e5/programs/bpf_loader/src/lib.rs#L394-L564 */
 int
 fd_bpf_loader_program_execute( fd_exec_instr_ctx_t * ctx ) {
-  FD_SPAD_FRAME_BEGIN( ctx->txn_ctx->spad ) {
-    /* https://github.com/anza-xyz/agave/blob/77daab497df191ef485a7ad36ed291c1874596e5/programs/bpf_loader/src/lib.rs#L491-L529 */
+  /* https://github.com/anza-xyz/agave/blob/77daab497df191ef485a7ad36ed291c1874596e5/programs/bpf_loader/src/lib.rs#L491-L529 */
 
-    /* https://github.com/anza-xyz/agave/blob/v2.1.14/programs/bpf_loader/src/lib.rs#L403-L404 */
-    fd_guarded_borrowed_account_t program_account = {0};
-    int err = fd_exec_instr_ctx_try_borrow_last_program_account( ctx, &program_account );
-    if( FD_UNLIKELY( err ) ) {
-      return err;
-    }
+  /* https://github.com/anza-xyz/agave/blob/v2.1.14/programs/bpf_loader/src/lib.rs#L403-L404 */
+  fd_guarded_borrowed_account_t program_account = {0};
+  int err = fd_exec_instr_ctx_try_borrow_last_program_account( ctx, &program_account );
+  if( FD_UNLIKELY( err ) ) {
+    return err;
+  }
 
-    /* https://github.com/anza-xyz/agave/blob/v2.2.0/programs/bpf_loader/src/lib.rs#L409 */
-    fd_pubkey_t const * program_id = NULL;
-    err = fd_exec_instr_ctx_get_last_program_key( ctx, &program_id );
-    if( FD_UNLIKELY( err ) ) {
-      return err;
-    }
+  /* https://github.com/anza-xyz/agave/blob/v2.2.0/programs/bpf_loader/src/lib.rs#L409 */
+  fd_pubkey_t const * program_id = NULL;
+  err = fd_exec_instr_ctx_get_last_program_key( ctx, &program_id );
+  if( FD_UNLIKELY( err ) ) {
+    return err;
+  }
 
-    /* Program management instruction */
-    if( FD_UNLIKELY( !memcmp( &fd_solana_native_loader_id, fd_borrowed_account_get_owner( &program_account ), sizeof(fd_pubkey_t) ) ) ) {
-      /* https://github.com/anza-xyz/agave/blob/v2.2.3/programs/bpf_loader/src/lib.rs#L416 */
-      fd_borrowed_account_drop( &program_account );
+  /* Program management instruction */
+  if( FD_UNLIKELY( !memcmp( &fd_solana_native_loader_id, fd_borrowed_account_get_owner( &program_account ), sizeof(fd_pubkey_t) ) ) ) {
+    /* https://github.com/anza-xyz/agave/blob/v2.2.3/programs/bpf_loader/src/lib.rs#L416 */
+    fd_borrowed_account_drop( &program_account );
 
-      if( FD_UNLIKELY( !memcmp( &fd_solana_bpf_loader_upgradeable_program_id, program_id, sizeof(fd_pubkey_t) ) ) ) {
-        FD_EXEC_CU_UPDATE( ctx, UPGRADEABLE_LOADER_COMPUTE_UNITS );
-        return process_loader_upgradeable_instruction( ctx );
-      } else if( FD_UNLIKELY( !memcmp( &fd_solana_bpf_loader_program_id, program_id, sizeof(fd_pubkey_t) ) ) ) {
-        FD_EXEC_CU_UPDATE( ctx, DEFAULT_LOADER_COMPUTE_UNITS );
-        fd_log_collector_msg_literal( ctx, "BPF loader management instructions are no longer supported" );
-        return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
-      } else if( FD_UNLIKELY( !memcmp( &fd_solana_bpf_loader_deprecated_program_id, program_id, sizeof(fd_pubkey_t) ) ) ) {
-        FD_EXEC_CU_UPDATE( ctx, DEPRECATED_LOADER_COMPUTE_UNITS );
-        fd_log_collector_msg_literal( ctx, "Deprecated loader is no longer supported" );
-        return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
-      } else {
-        fd_log_collector_msg_literal( ctx, "Invalid BPF loader id" );
-        /* https://github.com/anza-xyz/agave/blob/89872fdb074e6658646b2b57a299984f0059cc84/programs/bpf_loader/src/lib.rs#L429-L436 */
-        if( FD_FEATURE_ACTIVE_BANK( ctx->txn_ctx->bank, remove_accounts_executable_flag_checks ) ) {
-          return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
-        }
-        return FD_EXECUTOR_INSTR_ERR_INCORRECT_PROGRAM_ID;
-      }
-    }
-
-    /* https://github.com/anza-xyz/agave/blob/89872fdb074e6658646b2b57a299984f0059cc84/programs/bpf_loader/src/lib.rs#L445-L452 */
-    /* Program invocation. Any invalid programs will be caught here or at the program load. */
-    if( FD_UNLIKELY( !FD_FEATURE_ACTIVE_BANK( ctx->txn_ctx->bank, remove_accounts_executable_flag_checks ) &&
-                     !fd_borrowed_account_is_executable( &program_account ) ) ) {
-      fd_log_collector_msg_literal( ctx, "Program is not executable" );
-      return FD_EXECUTOR_INSTR_ERR_INCORRECT_PROGRAM_ID;
-    }
-
-    /* https://github.com/anza-xyz/agave/blob/77daab497df191ef485a7ad36ed291c1874596e5/programs/bpf_loader/src/lib.rs#L551-L563 */
-    /* The Agave client stores a loaded program type state in its implementation
-      of the loaded program cache. It checks to see if an account is able to be
-      executed. It is possible for a program to be in the DelayVisibility state or
-      Closed state but it won't be reflected in the Firedancer cache. Program
-      accounts that are in this state should exit with an invalid account data
-      error. For programs that are recently deployed or upgraded, they should not
-      be allowed to be executed for the remainder of the slot. For closed
-      accounts, they're uninitialized and shouldn't be executed as well.
-
-      For the former case the slot that the
-      program was last updated in is in the program data account.
-      This means that if the slot in the program data account is greater than or
-      equal to the current execution slot, then the account is in a
-      'LoadedProgramType::DelayVisiblity' state.
-
-      The latter case as described above is a tombstone account which is in a Closed
-      state. This occurs when a program data account is closed. However, our cache
-      does not track this. Instead, this can be checked for by seeing if the program
-      account's respective program data account is uninitialized. This should only
-      happen when the account is closed.
-
-      Every error that comes out of this block is mapped to an InvalidAccountData instruction error in Agave. */
-
-    fd_account_meta_t const * metadata = fd_borrowed_account_get_acc_meta( &program_account );
-    uchar is_deprecated = !memcmp( metadata->owner, &fd_solana_bpf_loader_deprecated_program_id, sizeof(fd_pubkey_t) );
-
-    if( !memcmp( metadata->owner, &fd_solana_bpf_loader_upgradeable_program_id, sizeof(fd_pubkey_t) ) ) {
-      fd_bpf_upgradeable_loader_state_t program_account_state[1];
-      err = fd_bpf_loader_program_get_state( program_account.acct, program_account_state );
-      if( FD_UNLIKELY( err!=FD_EXECUTOR_INSTR_SUCCESS ) ) {
-        fd_log_collector_msg_literal( ctx, "Program is not deployed" );
-        if( FD_FEATURE_ACTIVE_BANK( ctx->txn_ctx->bank, remove_accounts_executable_flag_checks ) ) {
-          return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
-        }
-        return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
-      }
-
-      /* https://github.com/anza-xyz/agave/blob/v2.0.9/svm/src/program_loader.rs#L96-L98
-         Program account and program data account discriminants get checked when loading in program accounts
-         into the program cache. If the discriminants are incorrect, the program is marked as closed. */
-      if( FD_UNLIKELY( !fd_bpf_upgradeable_loader_state_is_program( program_account_state ) ) ) {
-        /* https://github.com/anza-xyz/agave/tree/v3.0.5/programs/bpf_loader/src/lib.rs#L424-L433
-           Agave's program cache will add any non-migrating built-ins as built-in
-           accounts, even though they might be owned by the BPF loader. In these
-           cases, Agave does not log this message. Meanwhile, non-migrating
-           built-in programs do not use the BPF loader, by definition. */
-        if( !fd_is_non_migrating_builtin_program( program_id ) ) {
-          fd_log_collector_msg_literal( ctx, "Program is not deployed" );
-        }
-        if( FD_FEATURE_ACTIVE_BANK( ctx->txn_ctx->bank, remove_accounts_executable_flag_checks ) ) {
-          return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
-        }
-        return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
-      }
-
-      fd_txn_account_t * program_data_account = NULL;
-      fd_pubkey_t *      programdata_pubkey   = (fd_pubkey_t *)&program_account_state->inner.program.programdata_address;
-      err = fd_exec_txn_ctx_get_executable_account( ctx->txn_ctx,
-                                                    programdata_pubkey,
-                                                    &program_data_account,
-                                                    fd_txn_account_check_exists );
-      if( FD_UNLIKELY( err!=FD_ACC_MGR_SUCCESS ) ) {
-        fd_log_collector_msg_literal( ctx, "Program is not deployed" );
-        if( FD_FEATURE_ACTIVE_BANK( ctx->txn_ctx->bank, remove_accounts_executable_flag_checks ) ) {
-          return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
-        }
-        return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
-      }
-
-      if( FD_UNLIKELY( fd_txn_account_get_data_len( program_data_account )<PROGRAMDATA_METADATA_SIZE ) ) {
-        fd_log_collector_msg_literal( ctx, "Program is not deployed" );
-        if( FD_FEATURE_ACTIVE_BANK( ctx->txn_ctx->bank, remove_accounts_executable_flag_checks ) ) {
-          return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
-        }
-        return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
-      }
-
-      fd_bpf_upgradeable_loader_state_t program_data_account_state[1];
-      err = fd_bpf_loader_program_get_state( program_data_account, program_data_account_state );
-      if( FD_UNLIKELY( err!=FD_EXECUTOR_INSTR_SUCCESS ) ) {
-        fd_log_collector_msg_literal( ctx, "Program is not deployed" );
-        if( FD_FEATURE_ACTIVE_BANK( ctx->txn_ctx->bank, remove_accounts_executable_flag_checks ) ) {
-          return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
-        }
-        return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
-      }
-
-      /* https://github.com/anza-xyz/agave/blob/v2.0.9/svm/src/program_loader.rs#L100-L104
-         Same as above comment. Program data discriminant must be set correctly. */
-      if( FD_UNLIKELY( !fd_bpf_upgradeable_loader_state_is_program_data( program_data_account_state ) ) ) {
-        /* The account is closed. */
-        fd_log_collector_msg_literal( ctx, "Program is not deployed" );
-        if( FD_FEATURE_ACTIVE_BANK( ctx->txn_ctx->bank, remove_accounts_executable_flag_checks ) ) {
-          return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
-        }
-        return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
-      }
-
-      ulong program_data_slot = program_data_account_state->inner.program_data.slot;
-      if( FD_UNLIKELY( program_data_slot>=ctx->txn_ctx->slot ) ) {
-        /* The account was likely just deployed or upgraded. Corresponds to
-          'LoadedProgramType::DelayVisibility' */
-        fd_log_collector_msg_literal( ctx, "Program is not deployed" );
-        if( FD_FEATURE_ACTIVE_BANK( ctx->txn_ctx->bank, remove_accounts_executable_flag_checks ) ) {
-          return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
-        }
-        return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
-      }
-    }
-
-    fd_prog_load_env_t load_env[1]; fd_prog_load_env_from_bank( load_env, ctx->txn_ctx->bank );
-    fd_progcache_rec_t const * cache_entry =
-        fd_progcache_pull( ctx->txn_ctx->progcache,
-                           ctx->txn_ctx->funk,
-                           ctx->txn_ctx->xid,
-                           program_id,
-                           load_env );
-    if( FD_UNLIKELY( !cache_entry ) ) {
-      fd_log_collector_msg_literal( ctx, "Program is not cached" );
-
-      /* https://github.com/anza-xyz/agave/blob/89872fdb074e6658646b2b57a299984f0059cc84/programs/bpf_loader/src/lib.rs#L460-L467 */
+    if( FD_UNLIKELY( !memcmp( &fd_solana_bpf_loader_upgradeable_program_id, program_id, sizeof(fd_pubkey_t) ) ) ) {
+      FD_EXEC_CU_UPDATE( ctx, UPGRADEABLE_LOADER_COMPUTE_UNITS );
+      return process_loader_upgradeable_instruction( ctx );
+    } else if( FD_UNLIKELY( !memcmp( &fd_solana_bpf_loader_program_id, program_id, sizeof(fd_pubkey_t) ) ) ) {
+      FD_EXEC_CU_UPDATE( ctx, DEFAULT_LOADER_COMPUTE_UNITS );
+      fd_log_collector_msg_literal( ctx, "BPF loader management instructions are no longer supported" );
+      return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
+    } else if( FD_UNLIKELY( !memcmp( &fd_solana_bpf_loader_deprecated_program_id, program_id, sizeof(fd_pubkey_t) ) ) ) {
+      FD_EXEC_CU_UPDATE( ctx, DEPRECATED_LOADER_COMPUTE_UNITS );
+      fd_log_collector_msg_literal( ctx, "Deprecated loader is no longer supported" );
+      return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
+    } else {
+      fd_log_collector_msg_literal( ctx, "Invalid BPF loader id" );
+      /* https://github.com/anza-xyz/agave/blob/89872fdb074e6658646b2b57a299984f0059cc84/programs/bpf_loader/src/lib.rs#L429-L436 */
       if( FD_FEATURE_ACTIVE_BANK( ctx->txn_ctx->bank, remove_accounts_executable_flag_checks ) ) {
         return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
       }
-      return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
+      return FD_EXECUTOR_INSTR_ERR_INCORRECT_PROGRAM_ID;
     }
+  }
 
-    /* The program may be in the cache but could have failed verification in the current epoch. */
-    if( FD_UNLIKELY( cache_entry->executable==0 ) ) {
+  /* https://github.com/anza-xyz/agave/blob/89872fdb074e6658646b2b57a299984f0059cc84/programs/bpf_loader/src/lib.rs#L445-L452 */
+  /* Program invocation. Any invalid programs will be caught here or at the program load. */
+  if( FD_UNLIKELY( !FD_FEATURE_ACTIVE_BANK( ctx->txn_ctx->bank, remove_accounts_executable_flag_checks ) &&
+                    !fd_borrowed_account_is_executable( &program_account ) ) ) {
+    fd_log_collector_msg_literal( ctx, "Program is not executable" );
+    return FD_EXECUTOR_INSTR_ERR_INCORRECT_PROGRAM_ID;
+  }
+
+  /* https://github.com/anza-xyz/agave/blob/77daab497df191ef485a7ad36ed291c1874596e5/programs/bpf_loader/src/lib.rs#L551-L563 */
+  /* The Agave client stores a loaded program type state in its implementation
+     of the loaded program cache. It checks to see if an account is able to be
+     executed. It is possible for a program to be in the DelayVisibility state or
+     Closed state but it won't be reflected in the Firedancer cache. Program
+     accounts that are in this state should exit with an invalid account data
+     error. For programs that are recently deployed or upgraded, they should not
+     be allowed to be executed for the remainder of the slot. For closed
+     accounts, they're uninitialized and shouldn't be executed as well.
+
+     For the former case the slot that the
+     program was last updated in is in the program data account.
+     This means that if the slot in the program data account is greater than or
+     equal to the current execution slot, then the account is in a
+     'LoadedProgramType::DelayVisiblity' state.
+
+     The latter case as described above is a tombstone account which is in a Closed
+     state. This occurs when a program data account is closed. However, our cache
+     does not track this. Instead, this can be checked for by seeing if the program
+     account's respective program data account is uninitialized. This should only
+     happen when the account is closed.
+
+     Every error that comes out of this block is mapped to an InvalidAccountData instruction error in Agave. */
+
+  fd_account_meta_t const * metadata = fd_borrowed_account_get_acc_meta( &program_account );
+  uchar is_deprecated = !memcmp( metadata->owner, &fd_solana_bpf_loader_deprecated_program_id, sizeof(fd_pubkey_t) );
+
+  if( !memcmp( metadata->owner, &fd_solana_bpf_loader_upgradeable_program_id, sizeof(fd_pubkey_t) ) ) {
+    fd_bpf_upgradeable_loader_state_t program_account_state[1];
+    err = fd_bpf_loader_program_get_state( program_account.acct, program_account_state );
+    if( FD_UNLIKELY( err!=FD_EXECUTOR_INSTR_SUCCESS ) ) {
       fd_log_collector_msg_literal( ctx, "Program is not deployed" );
       if( FD_FEATURE_ACTIVE_BANK( ctx->txn_ctx->bank, remove_accounts_executable_flag_checks ) ) {
         return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
@@ -2605,11 +2501,109 @@ fd_bpf_loader_program_execute( fd_exec_instr_ctx_t * ctx ) {
       return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
     }
 
-    /* https://github.com/anza-xyz/agave/blob/v2.1.14/programs/bpf_loader/src/lib.rs#L446 */
-    fd_borrowed_account_drop( &program_account );
+    /* https://github.com/anza-xyz/agave/blob/v2.0.9/svm/src/program_loader.rs#L96-L98
+       Program account and program data account discriminants get checked when loading in program accounts
+       into the program cache. If the discriminants are incorrect, the program is marked as closed. */
+    if( FD_UNLIKELY( !fd_bpf_upgradeable_loader_state_is_program( program_account_state ) ) ) {
+      /* https://github.com/anza-xyz/agave/tree/v3.0.5/programs/bpf_loader/src/lib.rs#L424-L433
+         Agave's program cache will add any non-migrating built-ins as built-in
+         accounts, even though they might be owned by the BPF loader. In these
+         cases, Agave does not log this message. Meanwhile, non-migrating
+         built-in programs do not use the BPF loader, by definition. */
+      if( !fd_is_non_migrating_builtin_program( program_id ) ) {
+        fd_log_collector_msg_literal( ctx, "Program is not deployed" );
+      }
+      if( FD_FEATURE_ACTIVE_BANK( ctx->txn_ctx->bank, remove_accounts_executable_flag_checks ) ) {
+        return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
+      }
+      return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
+    }
 
-    return fd_bpf_execute( ctx, cache_entry, is_deprecated );
-  } FD_SPAD_FRAME_END;
+    fd_txn_account_t * program_data_account = NULL;
+    fd_pubkey_t *      programdata_pubkey   = (fd_pubkey_t *)&program_account_state->inner.program.programdata_address;
+    err = fd_exec_txn_ctx_get_executable_account( ctx->txn_ctx,
+                                                  programdata_pubkey,
+                                                  &program_data_account,
+                                                  fd_txn_account_check_exists );
+    if( FD_UNLIKELY( err!=FD_ACC_MGR_SUCCESS ) ) {
+      fd_log_collector_msg_literal( ctx, "Program is not deployed" );
+      if( FD_FEATURE_ACTIVE_BANK( ctx->txn_ctx->bank, remove_accounts_executable_flag_checks ) ) {
+        return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
+      }
+      return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
+    }
+
+    if( FD_UNLIKELY( fd_txn_account_get_data_len( program_data_account )<PROGRAMDATA_METADATA_SIZE ) ) {
+      fd_log_collector_msg_literal( ctx, "Program is not deployed" );
+      if( FD_FEATURE_ACTIVE_BANK( ctx->txn_ctx->bank, remove_accounts_executable_flag_checks ) ) {
+        return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
+      }
+      return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
+    }
+
+    fd_bpf_upgradeable_loader_state_t program_data_account_state[1];
+    err = fd_bpf_loader_program_get_state( program_data_account, program_data_account_state );
+    if( FD_UNLIKELY( err!=FD_EXECUTOR_INSTR_SUCCESS ) ) {
+      fd_log_collector_msg_literal( ctx, "Program is not deployed" );
+      if( FD_FEATURE_ACTIVE_BANK( ctx->txn_ctx->bank, remove_accounts_executable_flag_checks ) ) {
+        return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
+      }
+      return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
+    }
+
+    /* https://github.com/anza-xyz/agave/blob/v2.0.9/svm/src/program_loader.rs#L100-L104
+       Same as above comment. Program data discriminant must be set correctly. */
+    if( FD_UNLIKELY( !fd_bpf_upgradeable_loader_state_is_program_data( program_data_account_state ) ) ) {
+      /* The account is closed. */
+      fd_log_collector_msg_literal( ctx, "Program is not deployed" );
+      if( FD_FEATURE_ACTIVE_BANK( ctx->txn_ctx->bank, remove_accounts_executable_flag_checks ) ) {
+        return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
+      }
+      return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
+    }
+
+    ulong program_data_slot = program_data_account_state->inner.program_data.slot;
+    if( FD_UNLIKELY( program_data_slot>=ctx->txn_ctx->slot ) ) {
+      /* The account was likely just deployed or upgraded. Corresponds to
+         'LoadedProgramType::DelayVisibility' */
+      fd_log_collector_msg_literal( ctx, "Program is not deployed" );
+      if( FD_FEATURE_ACTIVE_BANK( ctx->txn_ctx->bank, remove_accounts_executable_flag_checks ) ) {
+        return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
+      }
+      return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
+    }
+  }
+
+  fd_prog_load_env_t load_env[1]; fd_prog_load_env_from_bank( load_env, ctx->txn_ctx->bank );
+  fd_progcache_rec_t const * cache_entry =
+      fd_progcache_pull( ctx->txn_ctx->progcache,
+                          ctx->txn_ctx->funk,
+                          ctx->txn_ctx->xid,
+                          program_id,
+                          load_env );
+  if( FD_UNLIKELY( !cache_entry ) ) {
+    fd_log_collector_msg_literal( ctx, "Program is not cached" );
+
+    /* https://github.com/anza-xyz/agave/blob/89872fdb074e6658646b2b57a299984f0059cc84/programs/bpf_loader/src/lib.rs#L460-L467 */
+    if( FD_FEATURE_ACTIVE_BANK( ctx->txn_ctx->bank, remove_accounts_executable_flag_checks ) ) {
+      return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
+    }
+    return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
+  }
+
+  /* The program may be in the cache but could have failed verification in the current epoch. */
+  if( FD_UNLIKELY( cache_entry->executable==0 ) ) {
+    fd_log_collector_msg_literal( ctx, "Program is not deployed" );
+    if( FD_FEATURE_ACTIVE_BANK( ctx->txn_ctx->bank, remove_accounts_executable_flag_checks ) ) {
+      return FD_EXECUTOR_INSTR_ERR_UNSUPPORTED_PROGRAM_ID;
+    }
+    return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
+  }
+
+  /* https://github.com/anza-xyz/agave/blob/v2.1.14/programs/bpf_loader/src/lib.rs#L446 */
+  fd_borrowed_account_drop( &program_account );
+
+  return fd_bpf_execute( ctx, cache_entry, is_deprecated );
 }
 
 
@@ -2655,5 +2649,5 @@ fd_directly_invoke_loader_v3_deploy( fd_bank_t *               bank,
      needed because the next time the program is invoked, the program
      cache updating logic will see that the cache entry is missing and
      will insert it then. */
-  return fd_deploy_program( instr_ctx, program_key, elf, elf_sz, NULL );
+  return fd_deploy_program( instr_ctx, program_key, elf, elf_sz );
 }
