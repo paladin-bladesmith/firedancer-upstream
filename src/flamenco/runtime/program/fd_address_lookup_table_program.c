@@ -309,67 +309,21 @@ create_lookup_table( fd_exec_instr_ctx_t *       ctx,
   /* https://github.com/solana-labs/solana/blob/v1.17.4/programs/address-lookup-table/src/processor.rs#L144-L149 */
   if( required_lamports>0UL ) {
     // Create account metas
-    FD_SPAD_FRAME_BEGIN( ctx->txn_ctx->spad ) {
-      fd_vm_rust_account_meta_t * acct_metas = (fd_vm_rust_account_meta_t *)
-                                                fd_spad_alloc( ctx->txn_ctx->spad, FD_VM_RUST_ACCOUNT_META_ALIGN, 2 * sizeof(fd_vm_rust_account_meta_t) );
-      fd_native_cpi_create_account_meta( payer_key, 1, 1, &acct_metas[0] );
-      fd_native_cpi_create_account_meta( lut_key,   0, 1, &acct_metas[1] );
-
-      // Create signers list
-      fd_pubkey_t signers[16];
-      ulong signers_cnt = 1;
-      signers[0] = *payer_key;
-
-      // Create system program instruction
-      uchar instr_data[FD_TXN_MTU];
-      fd_system_program_instruction_t instr = {
-        .discriminant = fd_system_program_instruction_enum_transfer,
-        .inner = {
-          .transfer = required_lamports,
-        }
-      };
-
-      fd_bincode_encode_ctx_t encode_ctx = {
-        .data    = instr_data,
-        .dataend = instr_data + FD_TXN_MTU
-      };
-
-      // This should never fail.
-      int err = fd_system_program_instruction_encode( &instr, &encode_ctx );
-      if( FD_UNLIKELY( err ) ) {
-        return FD_EXECUTOR_INSTR_ERR_FATAL;
-      }
-
-      err = fd_native_cpi_native_invoke( ctx,
-                                         &fd_solana_system_program_id,
-                                         instr_data,
-                                         FD_TXN_MTU,
-                                         acct_metas,
-                                         2UL,
-                                         signers,
-                                         signers_cnt );
-      if( FD_UNLIKELY( err ) ) {
-        return err;
-      }
-    } FD_SPAD_FRAME_END;
-  }
-
-  FD_SPAD_FRAME_BEGIN( ctx->txn_ctx->spad ) {
-    fd_vm_rust_account_meta_t * acct_metas = ( fd_vm_rust_account_meta_t * )
-                                              fd_spad_alloc( ctx->txn_ctx->spad, FD_VM_RUST_ACCOUNT_META_ALIGN, sizeof(fd_vm_rust_account_meta_t) );
-    fd_native_cpi_create_account_meta( lut_key, 1, 1, &acct_metas[0] );
+    fd_vm_rust_account_meta_t acct_metas[ 2UL ];
+    fd_native_cpi_create_account_meta( payer_key, 1, 1, &acct_metas[0] );
+    fd_native_cpi_create_account_meta( lut_key,   0, 1, &acct_metas[1] );
 
     // Create signers list
     fd_pubkey_t signers[16];
     ulong signers_cnt = 1;
-    signers[0] = *lut_key;
+    signers[0] = *payer_key;
 
-    // Create system program allocate instruction
+    // Create system program instruction
     uchar instr_data[FD_TXN_MTU];
     fd_system_program_instruction_t instr = {
-      .discriminant = fd_system_program_instruction_enum_allocate,
+      .discriminant = fd_system_program_instruction_enum_transfer,
       .inner = {
-        .allocate = FD_LOOKUP_TABLE_META_SIZE,
+        .transfer = required_lamports,
       }
     };
 
@@ -384,51 +338,91 @@ create_lookup_table( fd_exec_instr_ctx_t *       ctx,
       return FD_EXECUTOR_INSTR_ERR_FATAL;
     }
 
-    // Execute allocate instruction
     err = fd_native_cpi_native_invoke( ctx,
-                                       &fd_solana_system_program_id,
-                                       instr_data,
-                                       FD_TXN_MTU,
-                                       acct_metas,
-                                       1UL,
-                                       signers,
-                                       signers_cnt );
+                                        &fd_solana_system_program_id,
+                                        instr_data,
+                                        FD_TXN_MTU,
+                                        acct_metas,
+                                        2UL,
+                                        signers,
+                                        signers_cnt );
     if( FD_UNLIKELY( err ) ) {
       return err;
     }
+  }
 
-    // Prepare system program assign instruction
-    instr = (fd_system_program_instruction_t) {
-      .discriminant = fd_system_program_instruction_enum_assign,
-      .inner = {
-        .assign = fd_solana_address_lookup_table_program_id,
-      }
-    };
+  fd_vm_rust_account_meta_t acct_metas[ 1UL ];
+  fd_native_cpi_create_account_meta( lut_key, 1, 1, acct_metas );
 
-    encode_ctx = (fd_bincode_encode_ctx_t) {
-      .data    = instr_data,
-      .dataend = instr_data + FD_TXN_MTU
-    };
+  // Create signers list
+  fd_pubkey_t signers[16];
+  ulong signers_cnt = 1;
+  signers[0] = *lut_key;
 
-    // This should never fail.
-    err = fd_system_program_instruction_encode( &instr, &encode_ctx );
-    if( FD_UNLIKELY( err ) ) {
-      return FD_EXECUTOR_INSTR_ERR_FATAL;
+  // Create system program allocate instruction
+  uchar instr_data[FD_TXN_MTU];
+  fd_system_program_instruction_t instr = {
+    .discriminant = fd_system_program_instruction_enum_allocate,
+    .inner = {
+      .allocate = FD_LOOKUP_TABLE_META_SIZE,
     }
+  };
 
-    // Execute assign instruction
-    err = fd_native_cpi_native_invoke( ctx,
-                                       &fd_solana_system_program_id,
-                                       instr_data,
-                                       FD_TXN_MTU,
-                                       acct_metas,
-                                       1UL,
-                                       signers,
-                                       signers_cnt );
-    if( FD_UNLIKELY( err ) ) {
-      return err;
+  fd_bincode_encode_ctx_t encode_ctx = {
+    .data    = instr_data,
+    .dataend = instr_data + FD_TXN_MTU
+  };
+
+  // This should never fail.
+  err = fd_system_program_instruction_encode( &instr, &encode_ctx );
+  if( FD_UNLIKELY( err ) ) {
+    return FD_EXECUTOR_INSTR_ERR_FATAL;
+  }
+
+  // Execute allocate instruction
+  err = fd_native_cpi_native_invoke( ctx,
+                                      &fd_solana_system_program_id,
+                                      instr_data,
+                                      FD_TXN_MTU,
+                                      acct_metas,
+                                      1UL,
+                                      signers,
+                                      signers_cnt );
+  if( FD_UNLIKELY( err ) ) {
+    return err;
+  }
+
+  // Prepare system program assign instruction
+  instr = (fd_system_program_instruction_t) {
+    .discriminant = fd_system_program_instruction_enum_assign,
+    .inner = {
+      .assign = fd_solana_address_lookup_table_program_id,
     }
-  } FD_SPAD_FRAME_END;
+  };
+
+  encode_ctx = (fd_bincode_encode_ctx_t) {
+    .data    = instr_data,
+    .dataend = instr_data + FD_TXN_MTU
+  };
+
+  // This should never fail.
+  err = fd_system_program_instruction_encode( &instr, &encode_ctx );
+  if( FD_UNLIKELY( err ) ) {
+    return FD_EXECUTOR_INSTR_ERR_FATAL;
+  }
+
+  // Execute assign instruction
+  err = fd_native_cpi_native_invoke( ctx,
+                                      &fd_solana_system_program_id,
+                                      instr_data,
+                                      FD_TXN_MTU,
+                                      acct_metas,
+                                      1UL,
+                                      signers,
+                                      signers_cnt );
+  if( FD_UNLIKELY( err ) ) {
+    return err;
+  }
 
 
   /* https://github.com/anza-xyz/agave/blob/v2.1.4/programs/address-lookup-table/src/processor.rs#L164-L165 */
