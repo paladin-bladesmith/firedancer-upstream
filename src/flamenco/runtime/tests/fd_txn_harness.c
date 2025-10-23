@@ -356,15 +356,13 @@ fd_runtime_fuzz_txn_ctx_exec( fd_solfuzz_runner_t *     runner,
   txn_ctx->fuzz_config.enable_vm_tracing = runner->enable_vm_tracing;
   txn_ctx->xid[0]                        = *xid;
 
-  fd_exec_stack_t * exec_stack = fd_spad_alloc_check( runner->spad, alignof(fd_exec_stack_t), sizeof(fd_exec_stack_t) );
-
   *exec_res = fd_runtime_prepare_and_execute_txn(
       runner->banks,
       0UL,
       txn_ctx,
       txn,
       NULL,
-      exec_stack );
+      runner->exec_stack );
 
   return txn_ctx;
 }

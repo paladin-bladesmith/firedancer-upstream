@@ -42,8 +42,7 @@ fd_runtime_fuzz_instr_ctx_create( fd_solfuzz_runner_t *                runner,
 
   ctx->txn_ctx = txn_ctx;
 
-  fd_exec_stack_t * exec_stack = fd_spad_alloc( runner->spad, alignof(fd_exec_stack_t), sizeof(fd_exec_stack_t) );
-  ctx->txn_ctx->exec_stack = exec_stack;
+  ctx->txn_ctx->exec_stack = runner->exec_stack;
 
   /* Bank manager */
   fd_banks_clear_bank( runner->banks, runner->bank );
