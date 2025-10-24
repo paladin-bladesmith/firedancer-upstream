@@ -829,7 +829,7 @@ fd_loader_v4_program_execute( fd_exec_instr_ctx_t * instr_ctx ) {
         instr_ctx->instr->data,
         instr_ctx->instr->data_sz > FD_TXN_MTU ? FD_TXN_MTU : instr_ctx->instr->data_sz,
         &rc );
-    if( FD_UNLIKELY( !rc ) ) {
+    if( FD_UNLIKELY( rc ) ) {
       return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
     }
 
