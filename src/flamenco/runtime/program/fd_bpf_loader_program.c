@@ -13,6 +13,16 @@
 #include "fd_builtin_programs.h"
 #include "fd_native_cpi.h"
 
+/* The only dynamically sized bpf loader instruction is the write
+   instruction which contains a byte vector.  A reasonable bound is that
+   the byte vector takes up the entire transaction MTU.  So the worst
+   case bound is 128 bytes.  So the footprint of the bpf loader
+   instruction is the size of the instruction struct plus the size of
+   the byte vector. */
+
+#define FD_BPF_UPGRADEABLE_LOADER_PROGRAM_INSTRUCTION_FOOTPRINT \
+  (sizeof(fd_bpf_upgradeable_loader_program_instruction_t) + FD_TXN_MTU)
+
 /* https://github.com/anza-xyz/agave/blob/ced98f1ebe73f7e9691308afa757323003ff744f/sdk/program/src/program_error.rs#L290-L335 */
 static inline int
 program_error_to_instr_error( ulong  err,
@@ -819,13 +829,13 @@ common_extend_program( fd_exec_instr_ctx_t * instr_ctx,
     fd_native_cpi_create_account_meta( programdata_key, 0UL, 1UL, &acct_metas[ 1UL ] );
 
     err = fd_native_cpi_native_invoke( instr_ctx,
-                                        &fd_solana_system_program_id,
-                                        instr_data,
-                                        FD_TXN_MTU,
-                                        acct_metas,
-                                        2UL,
-                                        NULL,
-                                        0UL );
+                                       &fd_solana_system_program_id,
+                                       instr_data,
+                                       FD_TXN_MTU,
+                                       acct_metas,
+                                       2UL,
+                                       NULL,
+                                       0UL );
     if( FD_UNLIKELY( err ) ) {
       return err;
     }
@@ -897,12 +907,13 @@ static int
 process_loader_upgradeable_instruction( fd_exec_instr_ctx_t * instr_ctx ) {
   uchar const * data = instr_ctx->instr->data;
 
-  uchar __attribute__((aligned(FD_BPF_UPGRADEABLE_LOADER_PROGRAM_INSTRUCTION_ALIGN))) instruction_mem[ FD_TXN_MTU ] = {0};
-  fd_bpf_upgradeable_loader_program_instruction_t * instruction = fd_bincode_decode_static(
+  uchar __attribute__((aligned(FD_BPF_UPGRADEABLE_LOADER_PROGRAM_INSTRUCTION_ALIGN))) instruction_mem[ FD_BPF_UPGRADEABLE_LOADER_PROGRAM_INSTRUCTION_FOOTPRINT ] = {0};
+  fd_bpf_upgradeable_loader_program_instruction_t * instruction = fd_bincode_decode_static_limited_deserialize(
       bpf_upgradeable_loader_program_instruction,
       instruction_mem,
       data,
-      instr_ctx->instr->data_sz>FD_TXN_MTU ? FD_TXN_MTU: instr_ctx->instr->data_sz,
+      instr_ctx->instr->data_sz,
+      FD_TXN_MTU,
       NULL );
   if( FD_UNLIKELY( !instruction ) ) {
     return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
@@ -1068,8 +1079,8 @@ process_loader_upgradeable_instruction( fd_exec_instr_ctx_t * instr_ctx ) {
       /* https://github.com/anza-xyz/agave/blob/574bae8fefc0ed256b55340b9d87b7689bcdf222/programs/bpf_loader/src/lib.rs#L542-L560 */
       /* Verify Program account */
 
-      fd_pubkey_t *                       new_program_id = NULL;
-      fd_rent_t const *                   rent           = fd_bank_rent_query( instr_ctx->txn_ctx->bank );
+      fd_pubkey_t *     new_program_id = NULL;
+      fd_rent_t const * rent           = fd_bank_rent_query( instr_ctx->txn_ctx->bank );
 
       /* https://github.com/anza-xyz/agave/blob/v2.1.4/programs/bpf_loader/src/lib.rs#L545 */
       fd_guarded_borrowed_account_t program = {0};
@@ -2219,13 +2230,13 @@ process_loader_upgradeable_instruction( fd_exec_instr_ctx_t * instr_ctx ) {
         }
 
         err = fd_native_cpi_native_invoke( instr_ctx,
-                                            &fd_solana_bpf_loader_v4_program_id,
-                                            instr_data,
-                                            FD_TXN_MTU,
-                                            acct_metas,
-                                            3UL,
-                                            NULL,
-                                            0UL );
+                                           &fd_solana_bpf_loader_v4_program_id,
+                                           instr_data,
+                                           FD_TXN_MTU,
+                                           acct_metas,
+                                           3UL,
+                                           NULL,
+                                           0UL );
         if( FD_UNLIKELY( err ) ) {
           return err;
         }
@@ -2259,13 +2270,13 @@ process_loader_upgradeable_instruction( fd_exec_instr_ctx_t * instr_ctx ) {
         }
 
         err = fd_native_cpi_native_invoke( instr_ctx,
-                                            &fd_solana_bpf_loader_v4_program_id,
-                                            instr_data,
-                                            FD_TXN_MTU,
-                                            acct_metas,
-                                            3UL,
-                                            NULL,
-                                            0UL );
+                                           &fd_solana_bpf_loader_v4_program_id,
+                                           instr_data,
+                                           FD_TXN_MTU,
+                                           acct_metas,
+                                           3UL,
+                                           NULL,
+                                           0UL );
         if( FD_UNLIKELY( err ) ) {
           return err;
         }
@@ -2291,13 +2302,13 @@ process_loader_upgradeable_instruction( fd_exec_instr_ctx_t * instr_ctx ) {
         }
 
         err = fd_native_cpi_native_invoke( instr_ctx,
-                                          &fd_solana_bpf_loader_v4_program_id,
-                                          instr_data,
-                                          FD_TXN_MTU,
-                                          acct_metas,
-                                          2UL,
-                                          NULL,
-                                          0UL );
+                                           &fd_solana_bpf_loader_v4_program_id,
+                                           instr_data,
+                                           FD_TXN_MTU,
+                                           acct_metas,
+                                           2UL,
+                                           NULL,
+                                           0UL );
         if( FD_UNLIKELY( err ) ) {
           return err;
         }
@@ -2325,13 +2336,13 @@ process_loader_upgradeable_instruction( fd_exec_instr_ctx_t * instr_ctx ) {
           }
 
           err = fd_native_cpi_native_invoke( instr_ctx,
-                                            &fd_solana_bpf_loader_v4_program_id,
-                                            instr_data,
-                                            FD_TXN_MTU,
-                                            acct_metas,
-                                            3UL,
-                                            NULL,
-                                            0UL );
+                                             &fd_solana_bpf_loader_v4_program_id,
+                                             instr_data,
+                                             FD_TXN_MTU,
+                                             acct_metas,
+                                             3UL,
+                                             NULL,
+                                             0UL );
           if( FD_UNLIKELY( err ) ) {
             return err;
           }
@@ -2359,13 +2370,13 @@ process_loader_upgradeable_instruction( fd_exec_instr_ctx_t * instr_ctx ) {
           }
 
           err = fd_native_cpi_native_invoke( instr_ctx,
-                                            &fd_solana_bpf_loader_v4_program_id,
-                                            instr_data,
-                                            FD_TXN_MTU,
-                                            acct_metas,
-                                            3UL,
-                                            NULL,
-                                            0UL );
+                                             &fd_solana_bpf_loader_v4_program_id,
+                                             instr_data,
+                                             FD_TXN_MTU,
+                                             acct_metas,
+                                             3UL,
+                                             NULL,
+                                             0UL );
           if( FD_UNLIKELY( err ) ) {
             return err;
           }
