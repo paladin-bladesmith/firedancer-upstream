@@ -2,6 +2,7 @@
 #include "fd_sysvar.h"
 #include "../fd_acc_mgr.h"
 #include "../fd_system_ids.h"
+#include "fd_sysvar_base.h"
 
 #include <assert.h>
 
@@ -12,19 +13,17 @@ fd_sysvar_rent_write( fd_bank_t *               bank,
                       fd_capture_ctx_t *        capture_ctx,
                       fd_rent_t const *         rent ) {
 
-  uchar enc[ 32 ];
+  uchar enc[ FD_SYSVAR_RENT_BINCODE_SZ ] = {0};
 
-  ulong sz = fd_rent_size( rent );
-  FD_TEST( sz<=sizeof(enc) );
-  memset( enc, 0, sz );
+  fd_bincode_encode_ctx_t ctx = {
+    .data    = enc,
+    .dataend = enc + FD_SYSVAR_RENT_BINCODE_SZ,
+  };
+  if( FD_UNLIKELY( fd_rent_encode( rent, &ctx ) ) ) {
+    FD_LOG_ERR(( "fd_rent_encode failed" ));
+  }
 
-  fd_bincode_encode_ctx_t ctx;
-  ctx.data    = enc;
-  ctx.dataend = enc + sz;
-  if( fd_rent_encode( rent, &ctx ) )
-    FD_LOG_ERR(("fd_rent_encode failed"));
-
-  fd_sysvar_account_update( bank, accdb, xid, capture_ctx, &fd_sysvar_rent_id, enc, sz );
+  fd_sysvar_account_update( bank, accdb, xid, capture_ctx, &fd_sysvar_rent_id, enc, FD_SYSVAR_RENT_BINCODE_SZ );
 }
 
 void
