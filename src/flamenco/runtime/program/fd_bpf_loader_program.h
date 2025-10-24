@@ -53,44 +53,6 @@
 #define IMMUTABLE                                   ((25UL) << BUILTIN_BIT_SHIFT)
 #define INCORRECT_AUTHORITY                         ((26UL) << BUILTIN_BIT_SHIFT)
 
-/* The bpf loader's serialization footprint is bounded in the worst case
-   by 64 unique writable accounts which are each 10MiB in size (bounded
-   by the amount of transaction accounts).  We can also have up to
-   FD_INSTR_ACCT_MAX (256) unique accounts in an instruction.
-
-   - 8 bytes for the account count
-   For each account:
-     If duplicated:
-       - 8 bytes for each duplicated account
-    If not duplicated:
-     - header for each duplicated account (96 bytes)
-       - 1 account idx byte
-       - 1 is_signer byte
-       - 1 is_writable byte
-       - 1 executable byte
-       - 4 bytes for the original data length
-       - 32 bytes for the key
-       - 32 bytes for the owner
-       - 8 bytes for the lamports
-       - 8 bytes for the data length
-       - 8 bytes for the rent epoch
-     - 10MiB for the data (10485760 bytes)
-     - 10240 bytes for resizing the data
-     - 0 padding bytes because this is already 8 byte aligned
-   - 8 bytes for instruction data length
-   - 1232 bytes for the instruction data length (TXN_MTU)
-     TODO: This can be bounded tighter
-   - 32 bytes for the program id
-
-  So the total footprint is:
-  8 header bytes +
-  192 duplicate accounts (256 instr accounts - 64 unique accounts) * 8 bytes     = 1536      duplicate account bytes +
-  64 unique accounts * (96 header bytes + 10485760 bytes + 10240 resizing bytes) = 671750144 unique account bytes +
-  8 + 1232 + 32                                                                  = 1272 bytes for the trailing data byt + program id = 671751416 bytes
-  Total footprint: 671752952 bytes
-*/
-#define BPF_LOADER_SERIALIZATION_FOOTPRINT (671752952UL)
-
 FD_PROTOTYPES_BEGIN
 
 /* Mirrors solana_sdk::transaction_context::BorrowedAccount::get_state()

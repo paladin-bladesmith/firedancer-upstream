@@ -284,7 +284,7 @@ fd_bpf_loader_input_serialize_aligned( fd_exec_instr_ctx_t *     ctx,
   serialized_params += sizeof(ulong);
   ulong padding      = sizeof(ulong);
 
-  /* Second pass over the account is to serialize into the buffer.
+  /* Iterate over accounts in the instruction to populate input region.
      https://github.com/anza-xyz/agave/blob/v3.0.0/program-runtime/src/serialization.rs#L523-L557 */
   for( ushort i=0; i<ctx->instr->acct_cnt; i++ ) {
     uchar         acc_idx = (uchar)ctx->instr->accounts[i].index_in_transaction;
