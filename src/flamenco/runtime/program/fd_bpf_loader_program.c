@@ -258,14 +258,15 @@ int
 fd_bpf_loader_program_get_state( fd_txn_account_t const *            acct,
                                  fd_bpf_upgradeable_loader_state_t * state ) {
 
-  if( FD_UNLIKELY( !fd_bincode_decode_static( bpf_upgradeable_loader_state,
-                                              state,
-                                              fd_txn_account_get_data( acct ),
-                                              fd_txn_account_get_data_len( acct ),
-                                              NULL ) ) ) {
+  int err = 0;
+  fd_bincode_decode_static( bpf_upgradeable_loader_state,
+                            state,
+                            fd_txn_account_get_data( acct ),
+                            fd_txn_account_get_data_len( acct ),
+                            &err );
+  if( FD_UNLIKELY( err ) ) {
     return FD_EXECUTOR_INSTR_ERR_INVALID_ACC_DATA;
   }
-
   return FD_EXECUTOR_INSTR_SUCCESS;
 }
 
