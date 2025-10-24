@@ -1,6 +1,5 @@
 #include "fd_sysvar_instructions.h"
-#include "../fd_borrowed_account.h"
-#include "../fd_runtime_stack.h"
+#include "../fd_exec_stack.h"
 #include "../fd_system_ids.h"
 
 static ulong

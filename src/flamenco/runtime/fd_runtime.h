@@ -381,7 +381,8 @@ fd_runtime_prepare_and_execute_txn( fd_banks_t *        banks,
                                     fd_exec_txn_ctx_t * txn_ctx,
                                     fd_txn_p_t *        txn,
                                     fd_capture_ctx_t *  capture_ctx,
-                                    fd_exec_stack_t *   exec_stack );
+                                    fd_exec_stack_t *   exec_stack,
+                                    uchar *             dumping_mem );
 
 void
 fd_runtime_finalize_txn( fd_funk_t *               funk,

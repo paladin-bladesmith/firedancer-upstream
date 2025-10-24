@@ -3,7 +3,7 @@
 #define _GNU_SOURCE
 #include "fd_solfuzz.h"
 #include "../fd_bank.h"
-#include "../fd_runtime.h"
+#include "../fd_exec_stack.h"
 #include "../fd_runtime_stack.h"
 #include <errno.h>
 #include <sys/mman.h>

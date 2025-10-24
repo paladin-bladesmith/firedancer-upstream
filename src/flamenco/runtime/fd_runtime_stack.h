@@ -5,7 +5,6 @@
 #include "../stakes/fd_vote_states.h"
 #include "sysvar/fd_sysvar_clock.h"
 #include "program/fd_builtin_programs.h"
-#include "program/fd_bpf_loader_program.h"
 #include "fd_runtime_const.h"
 
 /* fd_runtime_stack_t serves as stack memory to store temporary data
@@ -48,52 +47,5 @@ union fd_runtime_stack {
   } stakes;
 };
 typedef union fd_runtime_stack fd_runtime_stack_t;
-
-struct fd_exec_stack {
-
-  struct {
-    uchar serialization_mem[ FD_MAX_INSTRUCTION_STACK_DEPTH ][ BPF_LOADER_SERIALIZATION_FOOTPRINT ] __attribute__((aligned(FD_RUNTIME_EBPF_HOST_ALIGN)));
-  } bpf_loader_serialization;
-
-  struct {
-    uchar rollback_nonce_account_mem[ FD_ACC_TOT_SZ_MAX ] __attribute__((aligned(FD_ACCOUNT_REC_ALIGN)));
-    uchar rollback_fee_payer_mem[ FD_ACC_TOT_SZ_MAX ] __attribute__((aligned(FD_ACCOUNT_REC_ALIGN)));
-    uchar accounts_mem[ FD_RUNTIME_WRITABLE_ACCOUNTS_MAX ][ FD_ACC_TOT_SZ_MAX ]__attribute__((aligned(FD_ACCOUNT_REC_ALIGN)));
-  } accounts;
-
-  struct {
-    uchar rodata[ FD_RUNTIME_ACC_SZ_MAX ] __attribute__((aligned(FD_SBPF_PROG_RODATA_ALIGN)));
-    /* TODO: tight bound here */
-    uchar sbpf_footprint[ FD_RUNTIME_ACC_SZ_MAX ] __attribute__((aligned(alignof(fd_sbpf_program_t))));
-
-    uchar programdata[ FD_RUNTIME_ACC_SZ_MAX ];
-  } bpf_loader_program;
-
-  struct {
-    /* TODO:FIXME: tighter bound */
-
-    /* The vote program needs to have enough memory to store the worst
-       case size versioned vote state and then */
-    uchar vote_state_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
-
-    /* Memory used for converting a legacy vote state into the current
-       format. */
-    uchar landed_votes_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
-
-    uchar authorized_voters_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
-
-    uchar landed_votes_mem2[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
-
-    uchar vote_lockout_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
-  } vote_program;
-
-  struct {
-    uchar vote_state_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
-    uchar vote_state_mem2[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
-    uchar vote_state_memc[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
-    uchar vote_state_memc2[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
-  } stake_program;
-};
-typedef struct fd_exec_stack fd_exec_stack_t;
 
 #endif /* HEADER_fd_src_flamenco_runtime_fd_runtime_stack_h */

@@ -158,9 +158,9 @@ struct fd_exec_txn_ctx {
     int enable_vm_tracing;
   } fuzz_config;
 
-  /* TODO: This should probably not exist and is a hack.  This is just
-     done to not break the protobuf dumping logic. */
-  uchar dumping_mem[ FD_SPAD_FOOTPRINT( 1UL<<20UL ) ];
+  /* Pointer to buffer used for dumping instructions and transactions
+     into protobuf files. */
+  uchar * dumping_mem;
 };
 
 #define FD_EXEC_TXN_CTX_ALIGN     (alignof(fd_exec_txn_ctx_t))

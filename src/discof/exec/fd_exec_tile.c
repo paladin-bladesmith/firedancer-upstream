@@ -5,8 +5,8 @@
 #include "../../discof/replay/fd_exec.h"
 #include "../../flamenco/runtime/context/fd_capture_ctx.h"
 #include "../../flamenco/runtime/fd_bank.h"
+#include "../../flamenco/runtime/fd_exec_stack.h"
 #include "../../flamenco/runtime/fd_runtime.h"
-#include "../../flamenco/runtime/fd_runtime_stack.h"
 #include "../../disco/metrics/fd_metrics.h"
 
 #include "../../funk/fd_funk.h"
@@ -68,6 +68,11 @@ typedef struct fd_exec_tile_ctx {
   ulong                 txn_idx;
 
   fd_exec_stack_t       exec_stack;
+
+  /* This buffer is used for staging memory to dump instructions and
+     transactions into protobuf files.
+     TODO: This should not be compiled in for production. */
+  uchar                 dumping_mem[ FD_SPAD_FOOTPRINT( 1UL<<28UL ) ] __attribute__((aligned(FD_SPAD_ALIGN)));
 } fd_exec_tile_ctx_t;
 
 FD_FN_CONST static inline ulong
@@ -118,7 +123,13 @@ returnable_frag( fd_exec_tile_ctx_t * ctx,
       case FD_EXEC_TT_TXN_EXEC: {
         /* Execute. */
         fd_exec_txn_exec_msg_t * msg = fd_chunk_to_laddr( ctx->replay_in->mem, chunk );
-        ctx->txn_ctx->exec_err = fd_runtime_prepare_and_execute_txn( ctx->banks, msg->bank_idx, ctx->txn_ctx, &msg->txn, ctx->capture_ctx, &ctx->exec_stack );
+        ctx->txn_ctx->exec_err = fd_runtime_prepare_and_execute_txn( ctx->banks,
+                                                                     msg->bank_idx,
+                                                                     ctx->txn_ctx,
+                                                                     &msg->txn,
+                                                                     ctx->capture_ctx,
+                                                                     &ctx->exec_stack,
+                                                                     ctx->dumping_mem );
 
         /* Commit. */
         fd_bank_t * bank = fd_banks_bank_query( ctx->banks, msg->bank_idx );
