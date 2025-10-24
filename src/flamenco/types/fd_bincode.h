@@ -611,25 +611,6 @@ static inline int fd_archive_decode_check_length( fd_bincode_decode_ctx_t * ctx,
   })
 
 #define fd_bincode_decode_static_limited_deserialize( type, out, buf, buf_sz, limit, perr ) \
-  __extension__({                                                                           \
-    void const * const buf_    = (buf);                                                     \
-    ulong        const buf_sz_ = (buf_sz);                                                  \
-    int *              perr_   = (perr);                                                    \
-    fd_##type##_t *    res     = NULL;                                                      \
-    fd_bincode_decode_ctx_t ctx = {0};                                                      \
-    ctx.data    = (void const *)( buf_ );                                                   \
-    ctx.dataend = (void const *)( (ulong)ctx.data + buf_sz_ );                              \
-    ulong total_sz = 0UL;                                                                   \
-    int err = fd_##type##_decode_footprint( &ctx, &total_sz );                              \
-    if( FD_LIKELY( err==FD_BINCODE_SUCCESS ) ) {                                            \
-      res = fd_##type##_decode( (out), &ctx );                                              \
-    }                                                                                       \
-    if( (ulong)ctx.data-(ulong)buf_>(limit) ) {                                             \
-      return FD_BINCODE_ERR_OVERFLOW;                                                       \
-    }                                                                                       \
-    if( perr_ ) *perr_ = err;                                                               \
-    res;                                                                                    \
-  })
-
+  fd_bincode_decode_static( type, out, buf, buf_sz>limit ? limit : buf_sz, perr )
 
 #endif /* HEADER_fd_src_flamenco_types_fd_bincode_h */

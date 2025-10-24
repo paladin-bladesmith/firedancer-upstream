@@ -167,11 +167,6 @@ get_state( fd_txn_account_t const * self,
 
 }
 
-#define vsv_get_state( self, vsv ) \
-  uchar vsv_mem[FD_VOTE_STATE_VERSIONED_FOOTPRINT] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN))); \
-  int err = get_state( self, vsv_mem ); \
-  vsv = err ? NULL : (fd_vote_state_versioned_t *)vsv_mem;
-
 static int
 set_state( fd_borrowed_account_t *     self,
            fd_vote_state_versioned_t * state ) {
@@ -2264,22 +2259,18 @@ fd_vote_program_execute( fd_exec_instr_ctx_t * ctx ) {
   if( FD_UNLIKELY( ctx->instr->data==NULL ) ) {
     return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
   }
-  if( FD_UNLIKELY( ctx->instr->data_sz>FD_TXN_MTU ) ) {
-    return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
-  }
 
   uchar __attribute__((aligned(alignof(fd_vote_instruction_t)))) vote_instruction_mem[ FD_VOTE_INSTRUCTION_FOOTPRINT ];
-  fd_bincode_decode_ctx_t decode_ctx = {
-    .data    = ctx->instr->data,
-    .dataend = ctx->instr->data + ctx->instr->data_sz,
-  };
-
-  ulong total_sz = 0UL;
-  int err = fd_vote_instruction_decode_footprint( &decode_ctx, &total_sz );
-  if( FD_UNLIKELY( err ) ) return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
-  FD_TEST( total_sz<=FD_VOTE_INSTRUCTION_FOOTPRINT );
-
-  fd_vote_instruction_t * instruction = fd_vote_instruction_decode( vote_instruction_mem, &decode_ctx );
+  fd_vote_instruction_t * instruction = fd_bincode_decode_static_limited_deserialize(
+      vote_instruction,
+      vote_instruction_mem,
+      ctx->instr->data,
+      ctx->instr->data_sz,
+      FD_TXN_MTU,
+      NULL );
+  if( FD_UNLIKELY( !instruction ) ) {
+    return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
+  }
 
   /* PLEASE PRESERVE SWITCH-CASE ORDERING TO MIRROR LABS IMPL:
    */
