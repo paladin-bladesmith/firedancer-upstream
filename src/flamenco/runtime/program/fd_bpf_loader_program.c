@@ -155,9 +155,6 @@ fd_deploy_program( fd_exec_instr_ctx_t * instr_ctx,
   }
 
   /* Allocate program buffer */
-  /* TODO:FIXME: size these out please */
-  //ulong  prog_align        = fd_sbpf_program_align();
-  //ulong  prog_footprint    = fd_sbpf_program_footprint( elf_info );
   fd_sbpf_program_t * prog = fd_sbpf_program_new( instr_ctx->txn_ctx->exec_stack->bpf_loader_program.sbpf_footprint, elf_info, rodata );
   if( FD_UNLIKELY( !prog ) ) {
     FD_LOG_ERR(( "fd_sbpf_program_new() failed" ));
