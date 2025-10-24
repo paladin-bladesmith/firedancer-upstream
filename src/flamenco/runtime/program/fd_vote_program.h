@@ -102,7 +102,8 @@ fd_vote_get_state( fd_txn_account_t const * self,
 
 void
 fd_vote_convert_to_current( fd_vote_state_versioned_t * self,
-                            fd_exec_stack_t *           exec_stack );
+                            uchar *                     authorized_voters_mem,
+                            uchar *                     landed_votes_mem );
 
 struct fd_commission_split {
   ulong voter_portion;
