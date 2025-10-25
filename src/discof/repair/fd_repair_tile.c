@@ -767,7 +767,7 @@ after_frag( ctx_t * ctx,
 
   if( FD_UNLIKELY( in_kind==IN_KIND_TOWER ) ) {
     fd_tower_slot_done_t const * msg = (fd_tower_slot_done_t const *)fd_type_pun_const( ctx->buffer );
-    if( FD_LIKELY( msg->new_root ) ) {
+    if( FD_LIKELY( msg->root_slot!=ULONG_MAX ) ) {
       fd_forest_publish( ctx->forest, msg->root_slot );
       fd_policy_reset  ( ctx->policy, ctx->forest );
     }
