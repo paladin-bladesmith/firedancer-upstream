@@ -205,13 +205,10 @@ authorized_voters_new( ulong               epoch,
                        fd_pubkey_t const * pubkey,
                        uchar *             mem ) {
 
-
   FD_SCRATCH_ALLOC_INIT( l, mem );
   fd_vote_authorized_voters_t * authorized_voters = FD_SCRATCH_ALLOC_APPEND( l, fd_vote_authorized_voters_align(),       sizeof(fd_vote_authorized_voters_t) );
   void *                        pool_mem          = FD_SCRATCH_ALLOC_APPEND( l, fd_vote_authorized_voters_pool_align(),  fd_vote_authorized_voters_pool_footprint( FD_VOTE_AUTHORIZED_VOTERS_MIN ) );
   void *                        treap_mem         = FD_SCRATCH_ALLOC_APPEND( l, fd_vote_authorized_voters_treap_align(), fd_vote_authorized_voters_treap_footprint( FD_VOTE_AUTHORIZED_VOTERS_MIN ) );
-  ulong end_mem = FD_SCRATCH_ALLOC_FINI( l, 1UL );
-  FD_LOG_WARNING(("end_mem - mem %lu", (ulong)(end_mem - (ulong)mem)));
 
   authorized_voters->pool  = fd_vote_authorized_voters_pool_join( fd_vote_authorized_voters_pool_new( pool_mem, FD_VOTE_AUTHORIZED_VOTERS_MIN ) );
   authorized_voters->treap = fd_vote_authorized_voters_treap_join( fd_vote_authorized_voters_treap_new( treap_mem, FD_VOTE_AUTHORIZED_VOTERS_MIN ) );
@@ -339,7 +336,7 @@ authorized_voters_get_and_cache_authorized_voter_for_epoch( fd_vote_authorized_v
 // https://github.com/anza-xyz/agave/blob/v2.0.1/sdk/program/src/vote/state/vote_state_versions.rs#L66
 static fd_landed_vote_t *
 landed_votes_from_lockouts( fd_vote_lockout_t * lockouts,
-                            uchar *              mem ) {
+                            uchar *             mem ) {
   if( !lockouts ) return NULL;
 
   /* Allocate MAX_LOCKOUT_HISTORY (sane case) by default.  In case the
@@ -1556,6 +1553,7 @@ update_commission( fd_borrowed_account_t *     vote_account,
   rc = get_state( vote_account->acct, ctx->txn_ctx->exec_stack->vote_program.update_commission.vote_state_mem );
   if( FD_LIKELY( rc==FD_EXECUTOR_INSTR_SUCCESS ) ) {
     vote_state_versioned = (fd_vote_state_versioned_t *)ctx->txn_ctx->exec_stack->vote_program.update_commission.vote_state_mem;
+    FD_LOG_WARNING(("ASDF"));
     convert_to_current( vote_state_versioned,
                         ctx->txn_ctx->exec_stack->vote_program.update_commission.authorized_voters_mem,
                         ctx->txn_ctx->exec_stack->vote_program.update_commission.landed_votes_mem );
@@ -1576,6 +1574,7 @@ update_commission( fd_borrowed_account_t *     vote_account,
     rc = get_state( vote_account->acct, ctx->txn_ctx->exec_stack->vote_program.update_commission.vote_state_mem );
     if( FD_UNLIKELY( rc ) ) return rc;
     vote_state_versioned = (fd_vote_state_versioned_t *)ctx->txn_ctx->exec_stack->vote_program.update_commission.vote_state_mem;
+    FD_LOG_WARNING(("ASDF"));
     convert_to_current( vote_state_versioned,
                         ctx->txn_ctx->exec_stack->vote_program.update_commission.authorized_voters_mem,
                         ctx->txn_ctx->exec_stack->vote_program.update_commission.landed_votes_mem );
@@ -1913,6 +1912,9 @@ do_process_vote_state_update( fd_vote_state_t *           vote_state,
       vote_state_update->lockouts, &vote_state_update->has_root, &vote_state_update->root, &vote_state_update->hash,
       slot_hashes, ctx );
   if( FD_UNLIKELY( rc ) ) return rc;
+
+  ulong cnt = deq_fd_vote_lockout_t_cnt( vote_state_update->lockouts );
+  FD_LOG_CRIT(( "cnt %lu > 31", cnt ));
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L1177
   fd_landed_vote_t * landed_votes = deq_fd_landed_vote_t_join( deq_fd_landed_vote_t_new( ctx->txn_ctx->exec_stack->vote_program.process_vote.vote_state_update_landed_votes_mem, deq_fd_vote_lockout_t_cnt( vote_state_update->lockouts ) ) );

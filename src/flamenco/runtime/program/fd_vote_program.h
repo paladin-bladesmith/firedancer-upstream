@@ -64,7 +64,7 @@
    sizeof(DEQUE_T)  == sizeof(fd_landed_vote_t)  == 24
    return fd_ulong_align_up( fd_ulong_align_up( 32UL, alignof(DEQUE_T) ) + sizeof(DEQUE_T)*max, alignof(DEQUE_(private_t)) );
    return fd_ulong_align_up( fd_ulong_align_up( 32UL, 8UL ) )            + 24UL*31UL, 8UL );
-   return fd_ulong_align_up( 32UL + 496, 8UL ) == 776 */
+   return fd_ulong_align_up( 32UL + 744, 8UL ) == 776 */
 #define FD_LANDED_VOTES_ALIGN     (32UL)
 #define FD_LANDED_VOTES_FOOTPRINT (776UL)
 
