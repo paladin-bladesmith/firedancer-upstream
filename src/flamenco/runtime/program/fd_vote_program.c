@@ -344,6 +344,9 @@ landed_votes_from_lockouts( fd_vote_lockout_t * lockouts,
 
   ulong cnt = deq_fd_vote_lockout_t_cnt( lockouts );
         cnt = fd_ulong_max( cnt, MAX_LOCKOUT_HISTORY );
+  if( cnt>MAX_LOCKOUT_HISTORY ) {
+    FD_LOG_WARNING(("ASDF"));
+  }
 
   fd_landed_vote_t * landed_votes = deq_fd_landed_vote_t_join( deq_fd_landed_vote_t_new( mem, cnt ) );
   if( FD_UNLIKELY( !landed_votes ) ) {
@@ -1553,7 +1556,6 @@ update_commission( fd_borrowed_account_t *     vote_account,
   rc = get_state( vote_account->acct, ctx->txn_ctx->exec_stack->vote_program.update_commission.vote_state_mem );
   if( FD_LIKELY( rc==FD_EXECUTOR_INSTR_SUCCESS ) ) {
     vote_state_versioned = (fd_vote_state_versioned_t *)ctx->txn_ctx->exec_stack->vote_program.update_commission.vote_state_mem;
-    FD_LOG_WARNING(("ASDF"));
     convert_to_current( vote_state_versioned,
                         ctx->txn_ctx->exec_stack->vote_program.update_commission.authorized_voters_mem,
                         ctx->txn_ctx->exec_stack->vote_program.update_commission.landed_votes_mem );
@@ -1914,7 +1916,9 @@ do_process_vote_state_update( fd_vote_state_t *           vote_state,
   if( FD_UNLIKELY( rc ) ) return rc;
 
   ulong cnt = deq_fd_vote_lockout_t_cnt( vote_state_update->lockouts );
-  FD_LOG_CRIT(( "cnt %lu > 31", cnt ));
+  if( cnt>31 ) {
+    FD_LOG_WARNING(("ASDF"));
+  }
 
   // https://github.com/anza-xyz/agave/blob/v2.0.1/programs/vote/src/vote_state/mod.rs#L1177
   fd_landed_vote_t * landed_votes = deq_fd_landed_vote_t_join( deq_fd_landed_vote_t_new( ctx->txn_ctx->exec_stack->vote_program.process_vote.vote_state_update_landed_votes_mem, deq_fd_vote_lockout_t_cnt( vote_state_update->lockouts ) ) );

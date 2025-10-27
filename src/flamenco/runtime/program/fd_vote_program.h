@@ -58,6 +58,9 @@
 #define FD_AUTHORIZED_VOTERS_ALIGN     (128UL)
 #define FD_AUTHORIZED_VOTERS_FOOTPRINT (4888UL)
 
+/* TODO: These footprints are currently overprovisioned due to test
+   fixtures which currently violate protocol invariants. */
+
 /* The footprint of the landed votes is determined by a deque with max
    cnt of 31.  The footprint is as follows:
    alignof(DEQUE_T) == alignof(fd_landed_vote_t) == 8
@@ -66,14 +69,14 @@
    return fd_ulong_align_up( fd_ulong_align_up( 32UL, 8UL ) )            + 24UL*31UL, 8UL );
    return fd_ulong_align_up( 32UL + 744, 8UL ) == 776 */
 #define FD_LANDED_VOTES_ALIGN     (32UL)
-#define FD_LANDED_VOTES_FOOTPRINT (776UL)
+#define FD_LANDED_VOTES_FOOTPRINT (FD_VOTE_STATE_VERSIONED_FOOTPRINT)
 
 /* The calculation for the landed votes footprint is the same as the
    calculation for the landed votes but the sizeof(fd_vote_lockout_t)
    is 16 bytes:
    return fd_ulong_align_up( 32UL + 16UL * 31UL, 8UL ) == 528UL */
 #define FD_VOTE_LOCKOUTS_ALIGN     (32UL)
-#define FD_VOTE_LOCKOUTS_FOOTPRINT (528UL)
+#define FD_VOTE_LOCKOUTS_FOOTPRINT (FD_VOTE_STATE_VERSIONED_FOOTPRINT)
 
 /* Vote program custom error codes */
 
