@@ -560,6 +560,10 @@ struct fd_topo_tile {
 
       char genesis_path[ PATH_MAX ];
     } genesi;
+
+    struct {
+      char solcap_capture[ PATH_MAX ];
+    } capctx;
   };
 };
 

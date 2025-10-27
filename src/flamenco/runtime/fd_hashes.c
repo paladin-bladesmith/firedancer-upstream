@@ -81,16 +81,15 @@ fd_hashes_update_lthash( fd_txn_account_t const  * account,
   /* Write the new account state to the capture file */
   if( capture_ctx && capture_ctx->capture &&
       fd_bank_slot_get( bank )>=capture_ctx->solcap_start_slot &&
-      memcmp( prev_account_hash->bytes, new_hash->bytes, sizeof(fd_lthash_value_t))!=0 ) {
-    fd_solana_account_meta_t meta = fd_txn_account_get_solana_meta( account );
-    int err = fd_solcap_write_account(
-      capture_ctx->capture,
+      (memcmp( prev_account_hash->bytes, new_hash->bytes, sizeof(fd_lthash_value_t))!=0 || memcmp( meta->owner, fd_solana_vote_program_id.key, 32UL )==0 || memcmp( meta->owner, fd_solana_stake_program_id.key, 32UL )==0)  ) {
+    fd_solana_account_meta_t meta = fd_txn_account_get_solana_meta( account );    
+    fd_capture_link_write_account_update(
+      capture_ctx,
+      capture_ctx->current_txn_idx,
       account->pubkey,
       &meta,
+      fd_bank_slot_get( bank ),
       fd_txn_account_get_data( account ),
       fd_txn_account_get_data_len( account ) );
-    if( FD_UNLIKELY( err ) ) {
-      FD_LOG_ERR(( "Failed to write account to capture file" ));
-    }
   }
 }

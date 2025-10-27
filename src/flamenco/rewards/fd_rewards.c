@@ -405,9 +405,9 @@ calculate_stake_vote_rewards_account( fd_bank_t *                               
                                       fd_calculate_stake_vote_rewards_result_t * result,
                                       fd_spad_t *                                spad,
                                       int                                        is_recalculation ) {
-
   FD_SPAD_FRAME_BEGIN( spad ) {
 
+  (void)capture_ctx;
   ulong minimum_stake_delegation = get_minimum_stake_delegation( bank );
   ulong total_stake_rewards      = 0UL;
   ulong dlist_additional_cnt     = 0UL;
@@ -462,16 +462,6 @@ calculate_stake_vote_rewards_account( fd_bank_t *                               
     if( FD_UNLIKELY( err!=0 ) ) {
       FD_LOG_DEBUG(( "redeem_rewards failed for %s with error %d", FD_BASE58_ENC_32_ALLOCA( &stake_delegation->stake_account ), err ));
       continue;
-    }
-
-    if( capture_ctx ) {
-      fd_solcap_write_stake_reward_event( capture_ctx->capture,
-          &stake_delegation->stake_account,
-          voter_acc,
-          vote_state_ele->commission,
-          (long)calculated_stake_rewards->voter_rewards,
-          (long)calculated_stake_rewards->staker_rewards,
-          (long)calculated_stake_rewards->new_credits_observed );
     }
 
     // Find and update the vote reward node in the local map
@@ -677,15 +667,6 @@ calculate_validator_rewards( fd_bank_t *                               bank,
       rewards,
       &result->point_value );
 
-  if( capture_ctx ) {
-    ulong const epoch = fd_bank_epoch_get( bank );
-    fd_solcap_writer_stake_rewards_begin( capture_ctx->capture,
-        epoch,
-        epoch-1, /* FIXME this is not strictly correct */
-        result->point_value.rewards,
-        result->point_value.points );
-  }
-
   /* Calculate the stake and vote rewards for each account. We want to
      use the vote states from the end of the current_epoch. */
   calculate_stake_vote_rewards(
@@ -886,14 +867,6 @@ calculate_rewards_and_distribute_vote_rewards( fd_bank_t *                    ba
     fd_txn_account_mutable_fini( vote_rec, funk, &prepare );
 
     distributed_rewards = fd_ulong_sat_add( distributed_rewards, vote_reward_node->elem.vote_rewards );
-
-    if( capture_ctx ) {
-      fd_solcap_write_vote_account_payout( capture_ctx->capture,
-          vote_pubkey,
-          fd_bank_slot_get( bank ),
-          fd_txn_account_get_lamports( vote_rec ),
-          (long)vote_reward_node->elem.vote_rewards );
-    }
   }
 
   /* There is no need to free the vote reward map since it was spad*/
@@ -959,7 +932,6 @@ distribute_epoch_reward_to_stake_acc( fd_bank_t *               bank,
     return 1;
   }
 
-  ulong old_credits_observed = stake_state->inner.stake.stake.credits_observed;
   stake_state->inner.stake.stake.credits_observed = new_credits_observed;
   stake_state->inner.stake.stake.delegation.stake = fd_ulong_sat_add( stake_state->inner.stake.stake.delegation.stake,
                                                                       reward_lamports );
@@ -977,18 +949,6 @@ distribute_epoch_reward_to_stake_acc( fd_bank_t *               bank,
       stake_state->inner.stake.stake.credits_observed,
       stake_state->inner.stake.stake.delegation.warmup_cooldown_rate );
   fd_bank_stake_delegations_delta_end_locking_modify( bank );
-
-  if( capture_ctx ) {
-    fd_solcap_write_stake_account_payout( capture_ctx->capture,
-        stake_pubkey,
-        fd_bank_slot_get( bank ),
-        fd_txn_account_get_lamports( stake_acc_rec ),
-        (long)reward_lamports,
-        new_credits_observed,
-        (long)( new_credits_observed-old_credits_observed ),
-        stake_state->inner.stake.stake.delegation.stake,
-        (long)reward_lamports );
-  }
 
   if( FD_UNLIKELY( write_stake_state( stake_acc_rec, stake_state ) != 0 ) ) {
     FD_LOG_ERR(( "write_stake_state failed" ));
