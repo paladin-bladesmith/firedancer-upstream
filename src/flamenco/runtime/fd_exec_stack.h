@@ -28,50 +28,50 @@ struct fd_exec_stack {
   union {
     /* TODO:FIXME: tighter bound */
     struct {
-      uchar vote_state_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
-      uchar authorized_voters_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
-      uchar landed_votes_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
-      uchar vote_lockout_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
+      uchar vote_state_mem       [ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
+      uchar authorized_voters_mem[ FD_AUTHORIZED_VOTERS_FOOTPRINT ]    __attribute__((aligned(FD_AUTHORIZED_VOTERS_ALIGN)));
+      uchar landed_votes_mem     [ FD_LANDED_VOTES_FOOTPRINT ]         __attribute__((aligned(FD_LANDED_VOTES_ALIGN)));
+      uchar vote_lockout_mem     [ FD_VOTE_LOCKOUTS_FOOTPRINT ]        __attribute__((aligned(FD_VOTE_LOCKOUTS_ALIGN)));
     } authorize;
 
     struct {
-      uchar vote_state_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
-      uchar authorized_voters_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
-      uchar landed_votes_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
-      uchar vote_lockout_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
+      uchar vote_state_mem       [ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
+      uchar authorized_voters_mem[ FD_AUTHORIZED_VOTERS_FOOTPRINT ]    __attribute__((aligned(FD_AUTHORIZED_VOTERS_ALIGN)));
+      uchar landed_votes_mem     [ FD_LANDED_VOTES_FOOTPRINT ]         __attribute__((aligned(FD_LANDED_VOTES_ALIGN)));
+      uchar vote_lockout_mem     [ FD_VOTE_LOCKOUTS_FOOTPRINT ]        __attribute__((aligned(FD_VOTE_LOCKOUTS_ALIGN)));
     } update_validator_identity;
 
     struct {
-      uchar vote_state_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
-      uchar authorized_voters_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
-      uchar landed_votes_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
-      uchar vote_lockout_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
+      uchar vote_state_mem       [ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
+      uchar authorized_voters_mem[ FD_AUTHORIZED_VOTERS_FOOTPRINT ]    __attribute__((aligned(FD_AUTHORIZED_VOTERS_ALIGN)));
+      uchar landed_votes_mem     [ FD_LANDED_VOTES_FOOTPRINT ]         __attribute__((aligned(FD_LANDED_VOTES_ALIGN)));
+      uchar vote_lockout_mem     [ FD_VOTE_LOCKOUTS_FOOTPRINT ]        __attribute__((aligned(FD_VOTE_LOCKOUTS_ALIGN)));
     } update_commission;
 
     struct {
-      uchar vote_state_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
-      uchar authorized_voters_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
-      uchar landed_votes_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
-      uchar vote_lockout_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
+      uchar vote_state_mem       [ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
+      uchar authorized_voters_mem[ FD_AUTHORIZED_VOTERS_FOOTPRINT ]    __attribute__((aligned(FD_AUTHORIZED_VOTERS_ALIGN)));
+      uchar landed_votes_mem     [ FD_LANDED_VOTES_FOOTPRINT ]         __attribute__((aligned(FD_LANDED_VOTES_ALIGN)));
+      uchar vote_lockout_mem     [ FD_VOTE_LOCKOUTS_FOOTPRINT ]        __attribute__((aligned(FD_VOTE_LOCKOUTS_ALIGN)));
     } withdraw;
 
     struct {
-      uchar vote_state_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
-      uchar authorized_voters_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
-      uchar vote_lockout_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
+      uchar vote_state_mem       [ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
+      uchar authorized_voters_mem[ FD_AUTHORIZED_VOTERS_FOOTPRINT ]    __attribute__((aligned(FD_AUTHORIZED_VOTERS_ALIGN)));
+      uchar vote_lockout_mem     [ FD_VOTE_LOCKOUTS_FOOTPRINT ]        __attribute__((aligned(FD_VOTE_LOCKOUTS_ALIGN)));
     } init_account;
 
     struct {
-      uchar vote_state_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
-      uchar authorized_voters_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
-      uchar landed_votes_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
-      uchar vote_lockout_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
-      uchar compact_lockout_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
+      uchar vote_state_mem       [ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(FD_VOTE_STATE_VERSIONED_ALIGN)));
+      uchar authorized_voters_mem[ FD_AUTHORIZED_VOTERS_FOOTPRINT ]    __attribute__((aligned(FD_AUTHORIZED_VOTERS_ALIGN)));
+      uchar landed_votes_mem     [ FD_LANDED_VOTES_FOOTPRINT ]         __attribute__((aligned(FD_LANDED_VOTES_ALIGN)));
+      uchar vote_lockout_mem     [ FD_VOTE_LOCKOUTS_FOOTPRINT ]        __attribute__((aligned(FD_VOTE_LOCKOUTS_ALIGN)));
+
+      uchar compact_lockout_mem               [ FD_VOTE_LOCKOUTS_FOOTPRINT ] __attribute__((aligned(FD_VOTE_LOCKOUTS_ALIGN)));
+      uchar tower_sync_landed_votes_mem       [ FD_LANDED_VOTES_FOOTPRINT ]  __attribute__((aligned(FD_LANDED_VOTES_ALIGN)));
+      uchar vote_state_update_landed_votes_mem[ FD_LANDED_VOTES_FOOTPRINT ]  __attribute__((aligned(FD_LANDED_VOTES_ALIGN)));
     } process_vote;
 
-    uchar landed_votes_mem2[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
-
-    //uchar vote_lockout_mem[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ] __attribute__((aligned(128UL)));
   } vote_program;
 
   union {

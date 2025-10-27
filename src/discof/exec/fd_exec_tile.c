@@ -71,7 +71,7 @@ typedef struct fd_exec_tile_ctx {
 
   /* This buffer is used for staging memory to dump instructions and
      transactions into protobuf files.
-     TODO: This should not be compiled in for production. */
+     TODO: This should not be compiled in prod. */
   uchar                 dumping_mem[ FD_SPAD_FOOTPRINT( 1UL<<28UL ) ] __attribute__((aligned(FD_SPAD_ALIGN)));
 } fd_exec_tile_ctx_t;
 
